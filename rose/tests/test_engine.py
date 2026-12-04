@@ -617,6 +617,33 @@ class RovingTravel(RoseTest):
         self.assertEqual(world.combat.roam(w1, c1, world, 100), world.combat.roam(w2, c2, world, 100))
         self.assertEqual(c1['threat'], c2['threat'])
 
+    def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
+        x, y = self.p['pos']
+        for direction, (dx, dy) in world.DIRS.items():
+            destination = [x + dx, y + dy]
+            if self.w.get('layout') != 'atlas' or geography.info(*destination)['passable']:
+                break
+        else:
+            self.fail('No passable adjacent sector for the crossing')
+        sector = world.visit(self.w, *destination)
+        sector['shelter'] = max(1, sector.get('shelter', 0))
+        sector['threat'] = None
+        self.w['rules']['generation']['hostility'] = 100
+        for tick in range(120):
+            if world.rng(self.w['seed'], 'roam', sector['x'], sector['y'], tick).randrange(100) < 50:
+                self.w['tick'] = tick
+                break
+        else:
+            self.fail('No seeded tick draws a rover')
+        result = world.act(self.w, self.p, dict(action='move', target=direction))
+        self.assertIsNotNone(sector['threat'], 'The crossing placed a rover in the destination cell')
+        self.assertFalse(sector['threat']['resolved'])
+        self.assertIn(sector['threat']['name'], result['text'])
+        scene = world.snapshot(self.w, self.p)['scene']
+        self.assertEqual(scene['id'], world.key(*destination))
+        self.assertTrue(any(u['id'] == 'threat' for u in scene['units']),
+                        'The destination scene carries the roving construct')
+
     def test_crossing_into_a_sector_can_draw_a_rover(self):
         roamer = dict(name='roving test construct')
         x, y = self.p['pos']
