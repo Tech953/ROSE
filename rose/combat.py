@@ -37,14 +37,14 @@ def move_rovers(w, engine, p=None):
     if any((c.get('scene', {}).get('encounter') or {}).get('active') for c in w['cells'].values()):
         return
     now = w['tick']
-    current = engine.key(*p['pos']) if p else None
+    current = {engine.key(*p['pos'])} if p else {engine.key(*a['pos']) for a in w.get('players', [])}
     occupied = {k for k, c in w['cells'].items()
                 if c.get('threat') and not c['threat'].get('resolved') and c['threat'].get('health', 0) > 0}
     for k, c in sorted(w['cells'].items()):
         t = c.get('threat')
         if not (t and t.get('roving') and not t.get('resolved') and t.get('health', 0) > 0):
             continue
-        if t.get('state') == 'engaged' or k == current:
+        if t.get('state') == 'engaged' or k in current:
             continue
         if now - t.get('roamed_tick', now) >= ROVER_LIFETIME:
             c['threat'] = None

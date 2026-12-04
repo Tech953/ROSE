@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function({base,tmp,setupInterface,canvasModule,root}){
  assert.ok(canvasModule,'Art-direction verification requires the native canvas renderer.');
  const rig=setupInterface(base,tmp),{context,ids}=rig,read=()=>vm.runInContext('state',context);
- for(let n=0;n<250&&(!context.RoseCreator.ready||!context.RoseArtDirection.ready||ids['engine-fields'].querySelectorAll('input').length!==23);n++)await new Promise(r=>setTimeout(r,10));
+ for(let n=0;n<1000&&(!context.RoseCreator.ready||!context.RoseArtDirection.ready||!ids['rule-generation-hostility']);n++)await new Promise(r=>setTimeout(r,10));
  assert.ok(context.RoseCreator.ready&&context.RoseArtDirection.ready,'Creator and material configuration loaded.');
  ids.name.value='Material study';ids.seed.value='rose-direction';rig.document.getElementById('rule-generation-hostility').value=0;
  await ids['join-form'].requestSubmit();await ids.start.click();await context.RosePrefabs.ready;

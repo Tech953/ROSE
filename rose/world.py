@@ -201,6 +201,7 @@ def tick(w,reason='autonomous pulse'):
     particles.reconcile_sources(w)
     machines.finish(w,sys.modules[__name__])
     particles.reconcile_sources(w)
+    combat.move_rovers(w,sys.modules[__name__])
     if w['tick']%4==0:emit(w,f"{phase(w['tick']).capitalize()} in the {season(w['tick'])}. Regional weather fronts shift; travelers reassess their supplies.")
     w['revision']+=1
 
@@ -328,7 +329,6 @@ def act(w,p,intent,raw='',following_route=False):
     if p['remote']:
         require(action in ['return','look','inspect','listen','map','inventory','remote','study','field_look','environment_survey','particle_survey','particle_audit','vrex_diagnose','gear_inspect','material_inspect'],'Lower the remote apparatus with “return” before acting in the physical world.')
     c=local(w,p);inv=p['inventory'];time_cost=True;out='';mechanics=''
-    combat.move_rovers(w,sys.modules[__name__],p)
     scene.sync(w,c,sys.modules[__name__])
     if tactical.active(c):require(action in tactical.ACTS | {'look','inspect','listen','inventory','map','field_look','environment_survey','particle_survey','particle_audit','vrex_diagnose','gear_inspect','material_inspect','material_strike'},'Resolve the active encounter before ordinary travel, dialogue, contracts or field work. Use hex movement, combat actions, care or End Turn.')
     if action in {'recruit','npc_talk','npc_task','share','request','companion_treat'}:

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const plain=x=>JSON.parse(JSON.stringify(x));
 module.exports=async function({base,tmp,setupInterface,canvasModule,root}){
  const rig=setupInterface(base,tmp,{reducedMotion:false}),{context,ids}=rig,R=context.RoseWeather,A=context.RoseAnimations,P=context.RosePrefabs;
- for(let n=0;n<100&&!(context.RoseCreator.ready&&ids['engine-fields'].querySelectorAll('input').length===23);n++)await new Promise(r=>setTimeout(r,10));
+ for(let n=0;n<1000&&!(context.RoseCreator.ready&&ids['rule-generation-hostility']);n++)await new Promise(r=>setTimeout(r,10));
  ids.name.value='Canopy keeper';ids.seed.value='weather-ui';rig.document.getElementById('rule-generation-hostility').value=0;
  await ids['join-form'].requestSubmit();await ids.start.click();if(canvasModule)await P.ready;
  const template=()=>({code:'WEATHER',started:true,paused:false,clock_held:false,me:{id:'watcher',remote:false},particles:{percept:{address:null}},scene:{id:'gale',weather:{tick:1,strength:1,direction:0}}});

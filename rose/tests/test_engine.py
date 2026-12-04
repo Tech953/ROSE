@@ -634,11 +634,10 @@ class RovingTravel(RoseTest):
         source = self._known_sector(1)
         self._known_sector(2)
         before = source['threat'] = self._rover()
-        self.w['tick'] = 5
-        world.act(self.w, self.p, dict(action='look'))
+        self.w['tick'] = 4
+        world.tick(self.w)
         self.assertIs(source['threat'], before, 'The rover waits for the movement cycle')
-        self.w['tick'] = 6
-        world.act(self.w, self.p, dict(action='look'))
+        world.tick(self.w)
         self.assertIsNone(source['threat'])
         holders = [c['threat'] for c in self.w['cells'].values()
                    if c.get('threat') and c['threat'].get('roving')]
@@ -647,20 +646,20 @@ class RovingTravel(RoseTest):
 
     def test_a_rover_in_the_current_sector_does_not_move_before_the_action(self):
         before = self.c['threat'] = self._rover('current rover')
-        self.w['tick'] = 30
-        world.act(self.w, self.p, dict(action='look'))
+        self.w['tick'] = 29
+        world.tick(self.w)
         self.assertIs(self.c['threat'], before, 'The local rover stays for the player to act on')
 
     def test_a_saved_rover_cycle_moves_identically_after_reload(self):
         source = self._known_sector(1)
         self._known_sector(2)
         source['threat'] = self._rover('saved rover')
-        self.w['tick'] = 6
+        self.w['tick'] = 5
         world.add_player(self.w, 'Saver', 'NanoClad Scout')
         saved = json.loads(json.dumps(self.w))
         restored = next(p for p in saved['players'] if p['id'] == self.p['id'])
-        world.act(self.w, self.p, dict(action='look'))
-        world.act(saved, restored, dict(action='look'))
+        world.tick(self.w)
+        world.tick(saved)
         direct = next(c for c in self.w['cells'].values()
                       if c.get('threat') and c['threat'].get('roving'))
         replayed = next(c for c in saved['cells'].values()
@@ -743,8 +742,8 @@ class RovingTravel(RoseTest):
     def test_an_unresolved_rover_expires_on_an_unvisited_route(self):
         source = self._known_sector(1)
         before = source['threat'] = self._rover('expiring rover')
-        self.w['tick'] = world.combat.ROVER_LIFETIME
-        world.act(self.w, self.p, dict(action='look'))
+        self.w['tick'] = world.combat.ROVER_LIFETIME - 1
+        world.tick(self.w)
         self.assertIsNone(source['threat'])
         self.assertTrue(before['roving'])
 
@@ -796,7 +795,7 @@ class RovingTravel(RoseTest):
             with self.subTest(state=state):
                 w = world.new_world('rover-blocked', layout='legacy')
                 p = world.add_player(w, 'Walker', 'NanoClad Scout')
-                w.update(code='ROVERBLOCK', started=True, tick=6)
+                w.update(code='ROVERBLOCK', started=True, tick=5)
                 source = world.visit(w, 3, 0)
                 destination = world.visit(w, 4, 0)
                 rover = source['threat'] = self._rover('moving rover')
@@ -804,7 +803,7 @@ class RovingTravel(RoseTest):
                     id='threat', name='blocked depot construct', health=20 if state == 'truce' else 0,
                     defense=12, attack=11, damage=7, state=state,
                     intent='standing down', lore='A resolved test construct.', resolved=True)
-                world.act(w, p, dict(action='look'))
+                world.tick(w)
                 self.assertIs(source['threat'], rover, 'The rover stays when its only neighbour is blocked')
                 self.assertIs(destination['threat'], blocked, 'Movement cannot replace a '+state+' construct')
                 self.assertEqual(destination['threat']['name'], 'blocked depot construct')
@@ -812,7 +811,7 @@ class RovingTravel(RoseTest):
     def test_a_rover_takes_the_free_neighbour_when_another_is_blocked(self):
         w = world.new_world('rover-route', layout='legacy')
         p = world.add_player(w, 'Walker', 'NanoClad Scout')
-        w.update(code='ROVERROUTE', started=True, tick=6)
+        w.update(code='ROVERROUTE', started=True, tick=5)
         source = world.visit(w, 3, 0)
         blocked = world.visit(w, 4, 0)
         free = world.visit(w, 3, 1)
@@ -822,11 +821,25 @@ class RovingTravel(RoseTest):
             id='threat', name='blocked depot construct', health=0, defense=12, attack=11,
             damage=7, state='disabled', intent='standing down',
             lore='A resolved test construct.', resolved=True)
-        world.act(w, p, dict(action='look'))
+        world.tick(w)
         self.assertIsNone(source['threat'], 'The rover leaves rather than freezing beside a blocked route')
         self.assertIs(free['threat'], rover, 'The rover takes the free neighbour')
         self.assertEqual(free['threat']['roamed_tick'], 6)
         self.assertIs(blocked['threat'], guard, 'The blocked neighbour is untouched')
+
+    def test_a_world_pulse_moves_a_rover_without_a_player_action(self):
+        w = world.new_world('idle-rover', layout='legacy')
+        p = world.add_player(w, 'Walker', 'NanoClad Scout')
+        w.update(code='IDLEROOVER', started=True, tick=5)
+        source = world.visit(w, 3, 0)
+        free = world.visit(w, 4, 0)
+        free['threat'] = None
+        rover = source['threat'] = self._rover('idle rover')
+        world.tick(w)
+        self.assertEqual(w['tick'], 6)
+        self.assertIsNone(source['threat'], 'The pulse moves the rover without an action')
+        self.assertIs(free['threat'], rover)
+        self.assertEqual(free['threat']['roamed_tick'], 6)
 
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']

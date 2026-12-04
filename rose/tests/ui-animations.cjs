@@ -6,7 +6,7 @@ function find(node,predicate){if(predicate(node))return node;for(const child of 
 module.exports=async function({base,tmp,setupInterface,canvasModule,root}){
  const mark=value=>{if(process.env.ROSE_ANIMATION_DEBUG)console.log('ANIMATION DEBUG: '+value);};mark('setup');
  const rig=setupInterface(base,tmp,{reducedMotion:false}),{context,ids}=rig,read=()=>vm.runInContext('state',context),A=context.RoseAnimations;
- for(let n=0;n<100&&!(context.RoseCreator.ready&&ids['engine-fields'].querySelectorAll('input').length===23);n++)await new Promise(r=>setTimeout(r,10));
+ for(let n=0;n<1000&&!(context.RoseCreator.ready&&ids['rule-generation-hostility']);n++)await new Promise(r=>setTimeout(r,10));
  ids.name.value='Motion keeper';ids.seed.value='motion-ui';rig.document.getElementById('rule-generation-hostility').value=0;
  mark('joining');await ids['join-form'].requestSubmit();mark('starting');await ids.start.click();mark('loading');if(canvasModule)await context.RosePrefabs.ready;mark('timeline controls');
  const template=()=>({code:'MOTION',started:true,paused:false,me:{id:'actor',remote:false},particles:{percept:{address:null}},scene:{id:'0,0',tiles:{'0,0':{elevation:0},'1,0':{elevation:8}},infrastructure:{nodes:[]},animation:{schema:1,serial:0,events:[]}}});
