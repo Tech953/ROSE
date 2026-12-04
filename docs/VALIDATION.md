@@ -1,8 +1,8 @@
 # Engagement facing — validation (4 December 2026)
 
-`tactical.begin()` now turns every human and ally toward the construct and points the construct at the initiating explorer before initiative runs. Previously both sides defaulted to heading 0, so a construct standing east of the player read as facing away and the first strike received the rear bonus. The new case checks both saved headings, the preview's zero facing bonus and the absence of `rear facing` in the first committed check's reasons.
+`tactical.begin()` now turns every human and ally toward the construct and points the construct at the initiating explorer before initiative runs, rather than at the first player in the room. Previously both sides defaulted to heading 0, so a construct standing east of the player read as facing away and the first strike received the rear bonus. The first case checks both saved headings, the preview's zero facing bonus and the absence of `rear facing` in the first committed check's reasons. A second two-player case puts the host east of the construct and the second player west, has the second player start the encounter, and confirms the construct faces west: that player's opening attack is not a rear attack. The old code used `humans[0]` (the host), which would have granted the second player the rear bonus.
 
-`python3 -m unittest discover -s tests` passes **488 tests in 37.535 seconds**.
+`python3 -m unittest discover -s tests` passes **489 tests in 36.867 seconds**.
 
 # Field legibility and tactical reactions — validation (4 December 2026)
 

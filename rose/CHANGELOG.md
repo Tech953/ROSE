@@ -1,6 +1,6 @@
 # Unreleased
 
-- Turn both sides toward each other when an encounter begins, so an unset facing cannot grant a free rear attack on the opening strike.
+- Turn both sides toward each other when an encounter begins, with the construct facing the player who started it, so an unset facing or a different first player cannot grant a free rear attack on the opening strike.
 - Preview both attacks before committing: the field shows distance, AP, scrap, target defense, the resolver's real bonus, hit chance, expected damage, cover, height and the first blocking hex; committed actions retain a structured receipt with the D20 result.
 - Add a sight and cover overlay, a saved six-way facing modifier (`combat.facing_bonus`, 0–2, default 1, raising the engine to twenty-three variables), and a turn strip with round, health, AP and the construct's intent.
 - Add overwatch: reserve one scrap and the ranged AP cost, then fire when the construct begins its turn in a visible line; the stance clears on the owner's next turn.

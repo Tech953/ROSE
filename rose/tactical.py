@@ -264,7 +264,7 @@ def begin(w, c, p, engine):
     # Both sides turn toward each other before the first action; a missing facing must not read as a rear attack.
     for a in [*humans, *allies]:
         scene.face(a, t['local_pos'])
-    t['facing'] = animations.facing(t['local_pos'], humans[0]['local']['pos'])
+    t['facing'] = animations.facing(t['local_pos'], p['local']['pos'])
     t['state'] = 'engaged'
     log(w, c, 'Combat begins on the current hex scene; sequence follows perception, body and initiative. ' + ', '.join(order))
     run_ai(w, c, engine)

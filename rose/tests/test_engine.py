@@ -696,6 +696,31 @@ class ActionPreview(RoseTest):
         threat['facing'] = 0
         self.assertEqual(world.snapshot(self.w, self.p)['scene']['action_preview']['attack']['facing'], 0)
 
+    def test_construct_faces_the_player_who_starts_the_encounter(self):
+        second = world.add_player(self.w, 'Second', 'NanoClad Scout')
+        world.snapshot(self.w, self.p)
+        world.snapshot(self.w, second)
+        self.p['local']['pos'] = [2, 0]
+        second['local']['pos'] = [0, 0]
+        for pos in ([0, 0], [1, 0], [2, 0]):
+            self.c['scene']['tiles'][hx.key(pos)].update(passable=True, opaque=False, elevation=0, cover=0)
+        self.c['threat'] = dict(name='test reclamation construct', id='threat', health=60, defense=12,
+                                attack=11, damage=7, state='watchful', intent='guarding salvage',
+                                lore='Generated test fixture.', resolved=False, local_pos=[1, 0])
+        with patch('world.tactical.run_ai'):
+            world.act(self.w, second, dict(action='engage', target=''))
+        threat = self.c['threat']
+        self.assertEqual(threat['facing'], tactical.animations.facing([1, 0], [0, 0]),
+                         'The construct faces the initiator, not the first player in the room')
+        enc = self.c['scene']['encounter']
+        enc.update(order=[second['id'], 'threat', self.p['id']], index=0, current=second['id'])
+        enc['ap'][second['id']] = 8
+        preview = world.snapshot(self.w, second)['scene']['action_preview']['attack']
+        self.assertEqual((preview['facing'], preview['facing_reason']), (0, ''),
+                         'The second player opening from the west is not a rear attack')
+        world.act(self.w, second, dict(action='attack', target=''))
+        self.assertNotIn('rear facing', ' '.join(second['last_check']['reasons']))
+
     def test_engagement_turns_both_sides_before_the_first_attack(self):
         self.battle(pos=(1, 0))
         threat = self.c['threat']
