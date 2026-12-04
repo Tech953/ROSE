@@ -56,7 +56,7 @@ def move_rovers(w, engine, p=None):
         for dx, dy in engine.DIRS.values():
             nk = engine.key(c['x'] + dx, c['y'] + dy)
             n = w['cells'].get(nk)
-            if not n or n.get('landmark') or nk in occupied:
+            if not n or n.get('landmark') or nk in occupied or nk in current:
                 continue
             if n.get('threat') is not None:
                 continue

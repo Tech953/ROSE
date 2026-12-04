@@ -841,6 +841,23 @@ class RovingTravel(RoseTest):
         self.assertIs(free['threat'], rover)
         self.assertEqual(free['threat']['roamed_tick'], 6)
 
+    def test_a_rover_does_not_move_onto_a_second_player(self):
+        w = world.new_world('rover-player', layout='legacy')
+        first = world.add_player(w, 'First', 'NanoClad Scout')
+        second = world.add_player(w, 'Second', 'NanoClad Scout')
+        w.update(code='ROVERPLAYER', started=True, tick=5)
+        source = world.visit(w, 3, 0)
+        occupied = world.visit(w, 4, 0)
+        occupied['threat'] = None
+        second['pos'] = [4, 0]
+        rover = source['threat'] = self._rover('polite rover')
+        world.tick(w)
+        self.assertEqual(w['tick'], 6)
+        self.assertIs(source['threat'], rover, 'The rover stays rather than entering a second player')
+        self.assertIsNone(occupied['threat'])
+        self.assertEqual(second['pos'], [4, 0])
+        self.assertEqual(first['pos'], [0, 0])
+
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
         for direction, (dx, dy) in world.DIRS.items():
