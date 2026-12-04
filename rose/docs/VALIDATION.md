@@ -1,3 +1,9 @@
+# Roving lifecycle and scouting — validation (4 December 2026)
+
+Rovers now have a lifecycle rather than a single placement. `combat.move_rovers()` runs at the start of a world action: an unresolved rover waits six cycles, then moves to a deterministic surveyed neighbour, never onto a landmark or an occupied sector, and is skipped while it shares the player's sector. A rover away from the player expires after 24 quiet cycles. `combat.scout()` reveals unresolved adjacent rovers to a player with fieldcraft 2 or an active remote view; `snapshot()` exposes the sightings in `scouted`, the local map cells and opportunities. Crossing into a landmark is excluded from the draw; rest and shelter crossings can still draw, by design. Disabling a rover pays one scrap from its frame and never the two-scrap cache.
+
+`python3 -m unittest discover -s tests` passes **509 tests in 39.550 seconds**. `RovingTravel` covers the wait/move cycle, current-sector protection, expiry, JSON save/reload with identical movement and journal history, two-client scouting agreement, real rest draws and unresolved/resolved rest outcomes without a `combat.roam` mock, all crossing outcomes, landmark exclusion, telegraph gating, frame-versus-cache rewards, RNG stream isolation and chance bounds. The complete `node tests/ui-smoke.cjs` seven-flow regression exits 0, including a crossed-rover snapshot that surfaces the threat selection and engage controls. The interface checks use modeled semantic DOM and native canvas; a full browser layout and audible playback remain untested.
+
 # Roving travel — validation (4 December 2026)
 
 `world.crossing_result()` now calls `combat.roam()` after a sector crossing, using the same deterministic roll as a resting camp: `engine.rng(seed, 'roam', sector, tick)` with a chance of half the world's `generation.hostility`, capped at 50%. The draw still refuses while an unresolved construct is already present. The crossing message names the arriving rover.

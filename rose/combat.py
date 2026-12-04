@@ -4,6 +4,8 @@ import survival
 import materials
 
 ACTS={'attack','shoot','guard','flee','parley'}
+ROVER_INTERVAL=6
+ROVER_LIFETIME=24
 
 def ensure(c,w,engine):
     if 'threat' in c:return c['threat']
@@ -16,7 +18,7 @@ def ensure(c,w,engine):
     return c['threat']
 
 def roam(w, c, engine, chance):
-    """A resting camp can draw a new construct even where one already stood resolved."""
+    """A camp or crossing can draw a mover even where a construct already stood resolved."""
     if c.get('threat') and not c['threat'].get('resolved'):
         return None
     g = engine.rng(w['seed'], 'roam', c['x'], c['y'], w['tick'])
@@ -24,10 +26,72 @@ def roam(w, c, engine, chance):
         return None
     c['threat'] = dict(id='threat', name=g.choice(['roving salvage drone', 'roving route warden', 'drawn reclamation construct']),
                        health=g.randint(24, 34), defense=12, attack=11, damage=7, state='watchful',
-                       intent='drawn by the resting camp and its stored supplies',
+                       intent='following the expedition and its stored supplies',
                        lore='A generated Rose maintenance construct that followed the expedition instead of holding a cache.',
-                       resolved=False)
+                       resolved=False, roving=True, roamed_tick=w['tick'])
     return c['threat']
+
+
+def move_rovers(w, engine, p=None):
+    """Move unresolved rovers between known sectors on a deterministic cycle."""
+    if any((c.get('scene', {}).get('encounter') or {}).get('active') for c in w['cells'].values()):
+        return
+    now = w['tick']
+    current = engine.key(*p['pos']) if p else None
+    occupied = {k for k, c in w['cells'].items()
+                if c.get('threat') and not c['threat'].get('resolved') and c['threat'].get('health', 0) > 0}
+    for k, c in sorted(w['cells'].items()):
+        t = c.get('threat')
+        if not (t and t.get('roving') and not t.get('resolved') and t.get('health', 0) > 0):
+            continue
+        if t.get('state') == 'engaged' or k == current:
+            continue
+        if now - t.get('roamed_tick', now) >= ROVER_LIFETIME:
+            c['threat'] = None
+            occupied.discard(k)
+            continue
+        if now - t.get('roamed_tick', now) < ROVER_INTERVAL:
+            continue
+        choices = []
+        for dx, dy in engine.DIRS.values():
+            nk = engine.key(c['x'] + dx, c['y'] + dy)
+            n = w['cells'].get(nk)
+            if not n or n.get('landmark') or nk in occupied:
+                continue
+            if n.get('threat') and not n['threat'].get('resolved'):
+                continue
+            if w.get('layout') == 'atlas':
+                import geography
+                if not geography.info(n['x'], n['y'])['passable']:
+                    continue
+            choices.append(n)
+        if not choices:
+            continue
+        destination = engine.rng(w['seed'], 'rover', c['x'], c['y'], now).choice(sorted(choices, key=lambda n: engine.key(n['x'], n['y'])))
+        occupied.discard(k)
+        destination['threat'] = t
+        c['threat'] = None
+        t['roamed_tick'] = now
+        t.pop('local_pos', None)
+        t.pop('facing', None)
+        t.pop('trail', None)
+        occupied.add(engine.key(destination['x'], destination['y']))
+
+
+def scout(w, p, engine):
+    """Reveal unresolved rovers in known adjacent sectors to a trained observer."""
+    skill = p.get('character', {}).get('skills', {}).get('fieldcraft', 0)
+    if not p.get('remote') and skill < 2:
+        return []
+    found = []
+    for c in w['cells'].values():
+        if max(abs(c['x'] - p['pos'][0]), abs(c['y'] - p['pos'][1])) != 1:
+            continue
+        t = c.get('threat')
+        if t and not t.get('resolved') and t.get('health', 0) > 0:
+            found.append(dict(x=c['x'], y=c['y'], title=c['title'], name=t['name'],
+                              health=t['health'], intent=t['intent']))
+    return sorted(found, key=lambda item: engine.key(item['x'], item['y']))
 
 
 def public(c):
@@ -63,8 +127,14 @@ def handle(w,p,intent,raw,engine):
         if ok:t['health']=max(0,t['health']-damage);out=f"Your {'shot' if op=='shoot' else 'field-staff strike'} deals {damage} construct damage."
         else:out='The attempt fails to find a reliable opening.'
         if t['health']==0:
-            t['resolved']=True;t['state']='disabled';amount=min(2,99-p['inventory']['scrap']);p['inventory']['scrap']+=amount;p['xp']+=1
-            engine.standing(w,p,engine.REGIONS[c['region']]['faction'],1);out+=f' The construct is disabled; its cache yields {amount} scrap. The encounter cannot pay twice.'
+            t['resolved']=True;t['state']='disabled';p['xp']+=1
+            engine.standing(w,p,engine.REGIONS[c['region']]['faction'],1)
+            if t.get('roving'):
+                amount=min(1,99-p['inventory']['scrap']);p['inventory']['scrap']+=amount
+                out+=f' The rover is disabled; its frame yields {amount} scrap and it guarded no cache.'
+            else:
+                amount=min(2,99-p['inventory']['scrap']);p['inventory']['scrap']+=amount
+                out+=f' The construct is disabled; its cache yields {amount} scrap. The encounter cannot pay twice.'
         else:extra,counter=retaliation(w,p,c,engine);out+=extra;roll+='\n'+counter
     elif op=='guard':
         ok,roll=engine.check(w,p,'body',10,'fieldcraft');extra,counter=retaliation(w,p,c,engine,guard=ok);out='You hold a defensive stance.'+extra;roll+='\n'+counter

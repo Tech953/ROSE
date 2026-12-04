@@ -44,6 +44,7 @@ async function main(){
  try{
   const port=await new Promise((resolve,reject)=>{host.stdout.once('data',b=>resolve(Number(String(b).trim())));host.once('error',reject);host.once('exit',code=>reject(Error('Host exited: '+code+' '+errors)));});
   const base=`http://127.0.0.1:${port}`;
+  if(process.argv.includes('--rovers')){await require('./ui-rover.cjs')({base,tmp,setupInterface,canvasModule,root});return;}
   if(process.argv.includes('--direction')){await require('./ui-art-direction.cjs')({base,tmp,setupInterface,canvasModule,root});return;}
   if(process.argv.includes('--particles')){await require('./ui-particles.cjs')({base,tmp,setupInterface,canvasModule,root});return;}
   if(process.argv.includes('--materials')){await require('./ui-materials.cjs')({base,tmp,setupInterface,canvasModule,root});return;}

@@ -617,6 +617,180 @@ class RovingTravel(RoseTest):
         self.assertEqual(world.combat.roam(w1, c1, world, 100), world.combat.roam(w2, c2, world, 100))
         self.assertEqual(c1['threat'], c2['threat'])
 
+    def _known_sector(self, offset):
+        x, y = self.p['pos']
+        destination = [x + offset, y]
+        if self.w.get('layout') == 'atlas':
+            self.assertTrue(geography.info(*destination)['passable'])
+        return world.visit(self.w, *destination)
+
+    @staticmethod
+    def _rover(name='seeded rover'):
+        return dict(id='threat', name=name, health=28, defense=12, attack=11, damage=7,
+                    state='watchful', intent='following the expedition', lore='A roving test fixture.',
+                    resolved=False, roving=True, roamed_tick=0)
+
+    def test_a_rover_waits_for_the_cycle_then_moves_between_known_sectors(self):
+        source = self._known_sector(1)
+        self._known_sector(2)
+        before = source['threat'] = self._rover()
+        self.w['tick'] = 5
+        world.act(self.w, self.p, dict(action='look'))
+        self.assertIs(source['threat'], before, 'The rover waits for the movement cycle')
+        self.w['tick'] = 6
+        world.act(self.w, self.p, dict(action='look'))
+        self.assertIsNone(source['threat'])
+        holders = [c['threat'] for c in self.w['cells'].values()
+                   if c.get('threat') and c['threat'].get('roving')]
+        self.assertEqual([t['name'] for t in holders], ['seeded rover'])
+        self.assertEqual(holders[0]['roamed_tick'], 6)
+
+    def test_a_rover_in_the_current_sector_does_not_move_before_the_action(self):
+        before = self.c['threat'] = self._rover('current rover')
+        self.w['tick'] = 30
+        world.act(self.w, self.p, dict(action='look'))
+        self.assertIs(self.c['threat'], before, 'The local rover stays for the player to act on')
+
+    def test_a_saved_rover_cycle_moves_identically_after_reload(self):
+        source = self._known_sector(1)
+        self._known_sector(2)
+        source['threat'] = self._rover('saved rover')
+        self.w['tick'] = 6
+        world.add_player(self.w, 'Saver', 'NanoClad Scout')
+        saved = json.loads(json.dumps(self.w))
+        restored = next(p for p in saved['players'] if p['id'] == self.p['id'])
+        world.act(self.w, self.p, dict(action='look'))
+        world.act(saved, restored, dict(action='look'))
+        direct = next(c for c in self.w['cells'].values()
+                      if c.get('threat') and c['threat'].get('roving'))
+        replayed = next(c for c in saved['cells'].values()
+                        if c.get('threat') and c['threat'].get('roving'))
+        self.assertEqual((direct['x'], direct['y']), (replayed['x'], replayed['y']))
+        self.assertEqual(direct['threat']['name'], replayed['threat']['name'])
+        self.assertEqual(direct['threat']['roamed_tick'], replayed['threat']['roamed_tick'])
+        self.assertEqual(self.w['journal'][-1]['text'], saved['journal'][-1]['text'],
+                         'Reloading preserves the same movement history')
+        for player in saved['players']:
+            units = world.snapshot(saved, player)['scene']['units']
+            self.assertFalse(any(u['id'] == 'threat' for u in units))
+
+    def _rest_tick(self, succeeds=True):
+        self.c['shelter'] = max(1, self.c.get('shelter', 0))
+        self.w['rules']['generation']['hostility'] = 100
+        for tick in range(120):
+            roll = world.rng(self.w['seed'], 'roam', self.c['x'], self.c['y'], tick).randrange(100)
+            if (roll < 70) == succeeds:
+                self.w['tick'] = tick
+                return
+        self.fail('No seeded rest tick matches the requested outcome')
+
+    def test_a_resting_camp_draws_a_real_rover(self):
+        self.c['threat'] = None
+        self._rest_tick(succeeds=True)
+        result = self.act('rest')
+        self.assertTrue(self.c['threat']['roving'])
+        self.assertFalse(self.c['threat']['resolved'])
+        self.assertIn(self.c['threat']['name'], result['text'])
+        self.assertIn('follows the camp', result['text'])
+
+    def test_rest_leaves_an_unresolved_construct_untouched(self):
+        before = self.c['threat'] = self._rover('resting guard')
+        self._rest_tick(succeeds=True)
+        result = self.act('rest')
+        self.assertIs(self.c['threat'], before)
+        self.assertEqual(self.c['threat']['name'], 'resting guard')
+        self.assertNotIn('follows the camp', result['text'])
+
+    def test_rest_replaces_a_resolved_construct(self):
+        self.c['threat'] = dict(self._rover('resolved guard'), resolved=True, health=0, state='disabled')
+        self._rest_tick(succeeds=True)
+        result = self.act('rest')
+        self.assertEqual(self.c['threat']['name'] in {'roving salvage drone', 'roving route warden', 'drawn reclamation construct'}, True)
+        self.assertTrue(self.c['threat']['roving'])
+        self.assertIn('follows the camp', result['text'])
+
+    def test_a_failed_rest_roll_leaves_a_resolved_construct(self):
+        before = self.c['threat'] = dict(self._rover('resolved guard'), resolved=True, health=0, state='disabled')
+        self._rest_tick(succeeds=False)
+        result = self.act('rest')
+        self.assertIs(self.c['threat'], before)
+        self.assertNotIn('follows the camp', result['text'])
+
+    def test_a_trained_observer_sees_tracks_before_crossing(self):
+        source = self._known_sector(1)
+        tracked = source['threat'] = self._rover('tracked rover')
+        self.p['character']['skills']['fieldcraft'] = 1
+        snap = world.snapshot(self.w, self.p)
+        self.assertEqual(snap['scouted'], [])
+        self.assertIsNone(next(cell for cell in snap['map'] if (cell['x'], cell['y']) == (source['x'], source['y']))['threat'])
+        self.p['character']['skills']['fieldcraft'] = 2
+        snap = world.snapshot(self.w, self.p)
+        self.assertEqual([s['name'] for s in snap['scouted']], ['tracked rover'])
+        self.assertTrue(any('Tracks cross the route' in o['text'] for o in snap['opportunities']))
+        self.assertEqual(next(cell for cell in snap['map'] if (cell['x'], cell['y']) == (source['x'], source['y']))['threat']['name'], 'tracked rover')
+        self.assertIs(source['threat'], tracked, 'Scouting does not consume the rover')
+
+    def test_a_landmark_crossing_does_not_draw_a_rover(self):
+        destination = self._known_sector(1)
+        destination['landmark'] = {'name': 'Test sanctuary'}
+        destination['threat'] = None
+        self.w['rules']['generation']['hostility'] = 100
+        self.w['tick'] = 0
+        result = world.act(self.w, self.p, dict(action='move', target='east'))
+        self.assertIsNone(destination['threat'])
+        self.assertNotIn('drawn to the crossing', result['text'])
+
+    def test_an_unresolved_rover_expires_on_an_unvisited_route(self):
+        source = self._known_sector(1)
+        before = source['threat'] = self._rover('expiring rover')
+        self.w['tick'] = world.combat.ROVER_LIFETIME
+        world.act(self.w, self.p, dict(action='look'))
+        self.assertIsNone(source['threat'])
+        self.assertTrue(before['roving'])
+
+    def test_disabling_a_rover_yields_a_frame_not_a_cache(self):
+        self.c['threat'] = dict(self._rover('reward rover'), health=5, local_pos=[1, 0])
+        self.act('engage', '')
+        before = self.p['inventory']['scrap']
+        self.act('attack', '')
+        self.assertEqual(self.p['inventory']['scrap'], before + 1)
+        self.assertTrue(self.c['threat']['cache_paid'])
+        self.assertIn('carried no cache', self.p['last_result'])
+
+    def test_unrelated_random_calls_do_not_change_the_rover_stream(self):
+        worlds = []
+        for _ in range(2):
+            w = world.new_world('isolated-rover')
+            p = world.add_player(w, 'Walker', 'NanoClad Scout')
+            w.update(code='ROAM', started=True, tick=4)
+            c = world.local(w, p)
+            c['threat'] = None
+            worlds.append((w, c))
+        (w1, c1), (w2, c2) = worlds
+        first = world.combat.roam(w1, c1, world, 100)
+        world.rng(w2['seed'], 'unrelated', 9).random()
+        world.rng(w2['seed'], 'terrain', 4, 4).randrange(100)
+        second = world.combat.roam(w2, c2, world, 100)
+        self.assertEqual(first['name'], second['name'])
+        self.assertEqual(first['health'], second['health'])
+
+    def test_roam_chance_bounds_are_inclusive(self):
+        self.c['threat'] = None
+        self.w['tick'] = 4
+        self.assertIsNone(world.combat.roam(self.w, self.c, world, 0))
+        self.c['threat'] = None
+        self.assertIsNotNone(world.combat.roam(self.w, self.c, world, 100))
+
+    def test_two_clients_see_the_same_scouted_destination(self):
+        source = self._known_sector(1)
+        source['threat'] = self._rover('shared rover')
+        other = world.add_player(self.w, 'Second', 'NanoClad Scout')
+        for player in (self.p, other):
+            player['character']['skills']['fieldcraft'] = 2
+        one, two = world.snapshot(self.w, self.p), world.snapshot(self.w, other)
+        self.assertEqual(one['scouted'], two['scouted'])
+        self.assertEqual([s['name'] for s in one['scouted']], ['shared rover'])
+
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
         for direction, (dx, dy) in world.DIRS.items():
@@ -643,6 +817,8 @@ class RovingTravel(RoseTest):
         self.assertEqual(scene['id'], world.key(*destination))
         self.assertTrue(any(u['id'] == 'threat' for u in scene['units']),
                         'The destination scene carries the roving construct')
+        self.assertTrue(any(sector['threat']['name'] in entry['text'] and 'drawn to the crossing' in entry['text']
+                            for entry in self.w['journal']), 'The arrival is retained in the world journal')
 
     def test_a_crossing_leaves_an_existing_construct_untouched(self):
         x, y = self.p['pos']
@@ -693,7 +869,9 @@ class RovingTravel(RoseTest):
                 break
         else:
             self.fail('No seeded tick draws a rover')
+        scrap = self.p['inventory']['scrap']
         result = world.act(self.w, self.p, dict(action='move', target=direction))
+        self.assertEqual(self.p['inventory']['scrap'], scrap, 'A replacement crossing pays no cache reward')
         replacement = sector['threat']
         self.assertIsNot(replacement, resolved, 'The crossing replaced the resolved construct')
         self.assertFalse(replacement['resolved'])

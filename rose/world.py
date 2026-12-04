@@ -328,6 +328,7 @@ def act(w,p,intent,raw='',following_route=False):
     if p['remote']:
         require(action in ['return','look','inspect','listen','map','inventory','remote','study','field_look','environment_survey','particle_survey','particle_audit','vrex_diagnose','gear_inspect','material_inspect'],'Lower the remote apparatus with “return” before acting in the physical world.')
     c=local(w,p);inv=p['inventory'];time_cost=True;out='';mechanics=''
+    combat.move_rovers(w,sys.modules[__name__],p)
     scene.sync(w,c,sys.modules[__name__])
     if tactical.active(c):require(action in tactical.ACTS | {'look','inspect','listen','inventory','map','field_look','environment_survey','particle_survey','particle_audit','vrex_diagnose','gear_inspect','material_inspect','material_strike'},'Resolve the active encounter before ordinary travel, dialogue, contracts or field work. Use hex movement, combat actions, care or End Turn.')
     if action in {'recruit','npc_talk','npc_task','share','request','companion_treat'}:
@@ -472,7 +473,7 @@ def crossing_result(w,p,destination):
         if 'filter_graft' not in p['loadout'] or 'black.dot' not in p['credentials'] or not materials.operable(p,'filter_graft'):survival.harm(p,'particulate irritation',True)
         out+=' The exposed crossing costs 8 health and records a strained leg; unfiltered exposure may cause irritation.'
     elif not storm and not ok:p['energy']=clamp(p['energy']-2);out+=' An awkward crossing costs two additional energy.'
-    roamer=combat.roam(w,dest,sys.modules[__name__],min(50,w['rules']['generation']['hostility']//2))
+    roamer=None if dest.get('landmark') else combat.roam(w,dest,sys.modules[__name__],min(50,w['rules']['generation']['hostility']//2))
     if roamer:out+=' A '+roamer['name']+' is drawn to the crossing.'
     return out,mechanics
 
@@ -513,14 +514,16 @@ def snapshot(w,p):
     adventure.resident(w,p)
     companions.ensure_world(w)
     navigation.ensure(p)
-    c=local(w,p);x,y=p['pos'];cells=[]
+    c=local(w,p);x,y=p['pos'];cells=[];scouted=combat.scout(w,p,sys.modules[__name__]);scout_at={(s['x'],s['y']):s for s in scouted}
     scene.sync(w,c,sys.modules[__name__])
     materials.ensure_gear(p,w['tick'])
     particle_state=particles.public(w,p,sys.modules[__name__])
     for dy in range(-3,4):
         for dx in range(-3,4):
-            found=w['cells'].get(key(x+dx,y+dy));cells.append(dict(x=x+dx,y=y+dy,known=bool(found),title=found['title'] if found else 'Unsurveyed',region=found['region'] if found else None,shelter=found['shelter'] if found else 0,players=[a['name'] for a in w['players'] if a['pos']==[x+dx,y+dy]]))
+            found=w['cells'].get(key(x+dx,y+dy));cells.append(dict(x=x+dx,y=y+dy,known=bool(found),title=found['title'] if found else 'Unsurveyed',region=found['region'] if found else None,shelter=found['shelter'] if found else 0,players=[a['name'] for a in w['players'] if a['pos']==[x+dx,y+dy]],threat=scout_at.get((x+dx,y+dy))))
     opportunities=[]
+    for sighting in scouted:
+        opportunities.append(dict(text='Tracks cross the route to '+sighting['title']+'; a construct may be waiting.',command='map'))
     if p.get('percept',{}).get('address'):opportunities.append(dict(text='The retained return trace reaches your baseline anchor.',command='return from void'))
     elif not p['remote']:
         if c['stability']<50:opportunities.append(dict(text='The habitat is losing its structural margin.',command='repair the habitat'))
@@ -531,7 +534,7 @@ def snapshot(w,p):
         if p['contract'] and p['pos']==p['contract']['target']:opportunities.insert(0,dict(text='You have reached your '+p['contract'].get('kind','survey')+' commitment.',command='fulfill' if p['contract'].get('kind') else 'survey'))
     else:opportunities.append(dict(text='Only the received percept is available here; the physical route remains unchanged.',command='return'))
     result=dict(character_sheet=characters.sheet(p),atlas=geography.public(p) if w.get('layout')=='atlas' else None,dialogue_options=adventure.topics(w,p),contract_options=adventure.board(w,p),local_services=(adventure.landmark(w,p) or {}).get('services',[]),version=VERSION,code=w['code'],revision=w['revision'],tick=w['tick'],phase=phase(w['tick']),season=season(w['tick']),started=w['started'],paused=w['paused'],host=w['host'],me={k:copy.deepcopy(v) for k,v in p.items() if k!='token'},players=[{k:copy.deepcopy(a[k]) for k in ['id','name','build','pos','remote']} for a in w['players']],location=copy.deepcopy(c),description=describe(w,p),weather=weather(w,c),succession=succession(c),map=cells,actors=([copy.deepcopy(adventure.resident(w,p))] if adventure.resident(w,p) else [])+[copy.deepcopy(a) for a in w['actors'] if [a['x'],a['y']]==p['pos']],journal=w['journal'][-50:],reputation=w['reputation'],discovered=len(w['cells']),help=HELP,opportunities=opportunities)
-    result['companions']=companions.snapshot(w,p);result['business']=institutions.public(w,p,sys.modules[__name__]);result['threat']=combat.public(c)
+    result['companions']=companions.snapshot(w,p);result['business']=institutions.public(w,p,sys.modules[__name__]);result['threat']=combat.public(c);result['scouted']=scouted
     result['scene']=scene.public(w,p,sys.modules[__name__]);result['engine_rules']=copy.deepcopy(w['rules']);result['generation_profile']=w['generation_profile']
     result['clock_held']=tactical.any_active(w)
     result['particles']=particle_state

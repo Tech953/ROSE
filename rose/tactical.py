@@ -227,10 +227,13 @@ def close(w, c, outcome, engine, beneficiary=None):
             beneficiary['xp'] += 1
             engine.standing(w, beneficiary, engine.REGIONS[c['region']]['faction'], 1)
             if outcome == 'disabled' and not t.get('cache_paid'):
-                quantity = min(2, 99 - beneficiary['inventory']['scrap'])
+                quantity = min(1 if t.get('roving') else 2, 99 - beneficiary['inventory']['scrap'])
                 beneficiary['inventory']['scrap'] += quantity
                 t['cache_paid'] = True
-                log(w, c, f'{beneficiary["name"]} recovers {quantity} scrap from the disabled construct. The cache is closed.')
+                if t.get('roving'):
+                    log(w, c, f'{beneficiary["name"]} recovers {quantity} scrap from the disabled rover. It guarded no cache.')
+                else:
+                    log(w, c, f'{beneficiary["name"]} recovers {quantity} scrap from the disabled construct. The cache is closed.')
     log(w, c, 'Encounter ends: ' + outcome + '. Exploration resumes in the existing scene.')
     # A finished encounter advances one shared ecological cycle. The clock stays fixed during turns.
     engine.tick(w, 'encounter concluded')
@@ -577,7 +580,7 @@ def handle(w, p, intent, raw, engine):
                     out += ' The shot breaks the adjacent stone into walkable rubble.' if torn else ' The shot cracks the adjacent stone cover.'
             if not t['health']:
                 close(w, c, 'disabled', engine, p)
-                out += ' The construct is disabled and the encounter cache is closed.'
+                out += ' The rover is disabled and carried no cache.' if t.get('roving') else ' The construct is disabled and the encounter cache is closed.'
             log(w, c, p['name'] + ': ' + out)
         elif op == 'overwatch':
             engine.require('black.dot' in p['credentials'] and 'crystallin' in p['loadout'], 'Overwatch requires active registered crystallin equipment.')
