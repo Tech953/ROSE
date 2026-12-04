@@ -809,6 +809,25 @@ class RovingTravel(RoseTest):
                 self.assertIs(destination['threat'], blocked, 'Movement cannot replace a '+state+' construct')
                 self.assertEqual(destination['threat']['name'], 'blocked depot construct')
 
+    def test_a_rover_takes_the_free_neighbour_when_another_is_blocked(self):
+        w = world.new_world('rover-route', layout='legacy')
+        p = world.add_player(w, 'Walker', 'NanoClad Scout')
+        w.update(code='ROVERROUTE', started=True, tick=6)
+        source = world.visit(w, 3, 0)
+        blocked = world.visit(w, 4, 0)
+        free = world.visit(w, 3, 1)
+        free['threat'] = None
+        rover = source['threat'] = self._rover('routing rover')
+        guard = blocked['threat'] = dict(
+            id='threat', name='blocked depot construct', health=0, defense=12, attack=11,
+            damage=7, state='disabled', intent='standing down',
+            lore='A resolved test construct.', resolved=True)
+        world.act(w, p, dict(action='look'))
+        self.assertIsNone(source['threat'], 'The rover leaves rather than freezing beside a blocked route')
+        self.assertIs(free['threat'], rover, 'The rover takes the free neighbour')
+        self.assertEqual(free['threat']['roamed_tick'], 6)
+        self.assertIs(blocked['threat'], guard, 'The blocked neighbour is untouched')
+
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
         for direction, (dx, dy) in world.DIRS.items():
