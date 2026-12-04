@@ -644,6 +644,35 @@ class RovingTravel(RoseTest):
         self.assertTrue(any(u['id'] == 'threat' for u in scene['units']),
                         'The destination scene carries the roving construct')
 
+    def test_a_crossing_leaves_an_existing_construct_untouched(self):
+        x, y = self.p['pos']
+        for direction, (dx, dy) in world.DIRS.items():
+            destination = [x + dx, y + dy]
+            if self.w.get('layout') != 'atlas' or geography.info(*destination)['passable']:
+                break
+        else:
+            self.fail('No passable adjacent sector for the crossing')
+        sector = world.visit(self.w, *destination)
+        existing = dict(id='threat', name='existing unresolved construct', health=28, defense=12,
+                        attack=11, damage=7, state='watchful', intent='holding its cache',
+                        lore='An already present generated construct.', resolved=False)
+        sector['threat'] = existing
+        before = dict(existing)
+        self.w['rules']['generation']['hostility'] = 100
+        for tick in range(120):
+            if world.rng(self.w['seed'], 'roam', sector['x'], sector['y'], tick).randrange(100) < 50:
+                self.w['tick'] = tick
+                break
+        else:
+            self.fail('No seeded tick would have drawn a rover')
+        result = world.act(self.w, self.p, dict(action='move', target=direction))
+        self.assertIs(sector['threat'], existing, 'The crossing kept the same construct')
+        self.assertEqual(sector['threat'], before, 'The crossing did not alter the construct')
+        self.assertNotIn('is drawn to the crossing', result['text'])
+        scene = world.snapshot(self.w, self.p)['scene']
+        self.assertEqual(scene['id'], world.key(*destination))
+        self.assertEqual([u['name'] for u in scene['units'] if u['id'] == 'threat'], ['existing unresolved construct'])
+
     def test_crossing_into_a_sector_can_draw_a_rover(self):
         roamer = dict(name='roving test construct')
         x, y = self.p['pos']
