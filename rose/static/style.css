@@ -49,4 +49,14 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 #entry-back{margin-top:16px;width:auto}
 .saved-drafts{margin:0 0 16px;padding-top:14px;border-top:1px solid var(--edge)}
 .saved-drafts .quick{display:flex;flex-wrap:wrap;gap:8px}
-@media(max-width:760px){.launcher-grid{grid-template-columns:1fr}.launcher-card button{width:100%;align-self:stretch}}
+/* The recorded room is the shareable one: its join link and code sit under the cards. */
+#launcher-invite{display:flex;align-items:center;gap:24px;margin:0 0 20px;padding:14px 16px;border:1px solid var(--edge);background:rgba(0,0,0,.18)}
+#launcher-qr{flex:0 0 auto;order:2;margin-left:auto;line-height:0;background:#fff;padding:6px}
+#launcher-qr svg{display:block;width:126px;height:126px}
+.invite-copy{order:1;min-width:0;max-width:70ch}
+.invite-copy .overline{margin:0 0 6px}
+.invite-copy p{margin:0 0 8px;font-size:13px;color:var(--muted)}
+#launcher-join-url{display:block;font-size:11px;letter-spacing:.4px;color:var(--second);overflow-wrap:anywhere}
+#launcher-join-note{margin:8px 0 0;font-size:10px;letter-spacing:.6px;line-height:1.5}
+#entry-note{margin:0 0 10px;font-size:11px;letter-spacing:.6px;color:var(--second)}
+@media(max-width:760px){.launcher-grid{grid-template-columns:1fr}.launcher-card button{width:100%;align-self:stretch}#launcher-invite{flex-direction:column;align-items:flex-start;gap:12px}#launcher-qr{order:0;margin-left:0}#launcher-qr svg{width:148px;height:148px}}

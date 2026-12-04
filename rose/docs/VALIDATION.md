@@ -1,3 +1,13 @@
+# Join links and QR — validation (4 December 2026)
+
+Adds `/j/<room code>`, a remembered explorer name for link arrivals, and a locally drawn QR on the launcher.
+
+`python3 -m unittest discover -s tests -p 'test_join_links.py'` passes **5 tests**: the interface is served for well-formed codes in any case and with an optional trailing slash, seven malformed paths return `404`, `/join-qr.js` is served as JavaScript, and `/health` reports at most three non-loopback addresses.
+
+`node tests/ui-smoke.cjs --core` passes the new join-links flow (path parsing, 16 committed reference matrices covering all eight masks at two symbol sizes, a real room joined from its link with a remembered name, launcher sharing and its QR, a name prompt when none is remembered, and a malformed link refused) together with the existing launcher, project-template, environment and full interface flows. The six isolated flows were not repeated for this launcher-side change.
+
+Encoder cross-check: the module reproduced `node-qrcode` byte-mode matrices for every length from 1 to 122 bytes at its chosen mask (versions 1–7), refused a 123-byte address, and a Chromium screenshot of the launcher code decoded back to its exact URL. A physical phone camera scan was not performed. The share strip was inspected at 1440 and 390 px; other browser layouts remain unverified.
+
 # Project creation templates — validation (4 December 2026)
 
 Adds the `Rose-project` v1 creation format, the new-world template menu and the host creation path.

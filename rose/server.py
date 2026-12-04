@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -70,7 +71,7 @@ def request(d):
         else:rules=d.get('rules');profile=d.get('profile','balanced');character=d.get('character')
         w=world.new_world(seed or None,d.get('layout','atlas'),rules,profile);p=world.add_player(w,d.get('name'),d.get('build'),character)
         while True:
-            code=''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
+            code=''.join(secrets.choice(ROOM_CODE) for _ in range(8))
             if not DB.execute('SELECT 1 FROM worlds WHERE code=?',(code,)).fetchone():break
         w['code']=code;save(w);ACTIVE[code]=dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS)
         return dict(code=code,id=p['id'],token=p['token'])
@@ -177,6 +178,29 @@ def pulse(now=None):
 def run_clock():
     while not STOP.wait(1):pulse()
 
+ROOM_CODE='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+_HOST_ADDRESSES=None
+
+def host_addresses():
+    """Addresses a phone on the same network can use to reach this host."""
+    global _HOST_ADDRESSES
+    if _HOST_ADDRESSES is not None:return _HOST_ADDRESSES
+    found=[]
+    probe=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    try:
+        probe.connect(('203.0.113.1',9));found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET):
+            if info[4][0] not in found:found.append(info[4][0])
+    except OSError:
+        pass
+    _HOST_ADDRESSES=[ip for ip in found if not ip.startswith('127.')][:3]
+    return _HOST_ADDRESSES
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self,status,data,ctype='application/json; charset=utf-8'):
         body=data if isinstance(data,bytes) else json.dumps(data).encode()
@@ -205,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         files['/lighting-signatures.json']=('lighting-signatures.json','application/json')
         files['/survey.js']=('survey.js','text/javascript; charset=utf-8')
         files['/projects.js']=('projects.js','text/javascript; charset=utf-8')
+        files['/join-qr.js']=('join-qr.js','text/javascript; charset=utf-8')
         files['/project-templates-guide.txt']=('../docs/PROJECT-CREATION-TEMPLATES.md','text/plain; charset=utf-8')
         files['/continental-survey.json']=('continental-survey.json','application/json')
         files['/continental-reference.jpg']=('../reference/maps/continental-reference.jpg','image/jpeg')
@@ -229,7 +254,11 @@ class Handler(BaseHTTPRequestHandler):
         files['/art-direction-preview.png']=('../docs/Rose-art-direction-comparison-v018.png','image/png')
         for index,name in enumerate(['CORP-E PRODUCTS.png','CORP-E PRODUCTS pt. 2.png','CODE.png','CODE FINAL.png']):
             files[f'/lore-transport-image-{index}.png']=('../reference/lore-transport/PROTOTYPE IMAGE v2/'+name,'image/png')
-        if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION))
+        if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses()))
+        if self.path.startswith('/j/'):
+            code=self.path[3:].split('?',1)[0].strip('/').upper()
+            if len(code)!=8 or any(char not in ROOM_CODE for char in code):return self.reply(404,dict(error='Not found'))
+            return self.reply(200,(ROOT/'static'/'index.html').read_bytes(),'text/html; charset=utf-8')
         if self.path=='/catalog':return self.reply(200,dict(builds=characters.ROLES,characters=characters.catalog(),help=world.HELP,engine=engine.catalog()))
         if self.path not in files:return self.reply(404,dict(error='Not found'))
         name,mime=files[self.path];self.reply(200,(ROOT/'static'/name).read_bytes(),mime)

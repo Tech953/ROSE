@@ -74,7 +74,7 @@ Rose opens on the engine menu. **NEW PROJECT** reveals field creation; **SAVED P
 
 1. Enter your character name and discipline. Open comprehensive creation to set rendered presentation, appearance, pronouns, embodiment, origin, affiliation, biography, voice, mannerisms, goals, boundaries, attributes and proficiency training.
 2. Give the world a seed. Open **Infrastructure Generation / New World** and select Balanced, Frontier or Settlement. The nineteen variables can be edited independently within their displayed bounds.
-3. Enter the field and select **Begin World**. Another explorer can join the same host with the room code; one world supports up to six human seats.
+3. Enter the field and select **Begin World**. Another explorer can join the same host with the room code, or open the launcher's join link/QR; one world supports up to six human seats.
 4. In **Move**, click ground to walk or a structure to approach. In **Interact**, click for Look/Talk, then hold or choose **Object Actions** for explicit work. Repair and supply draws require an adjacent approach; every step and attempt is checked by the host.
 5. Recruit up to two nearby traveling NPCs. Their designation includes stable generated lore, appearance, voice, personal items, training, conditions, pack, faction standing, attitude and contract readiness.
 
