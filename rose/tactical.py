@@ -99,6 +99,13 @@ def points(w, subject, enemy=False):
     return rules['enemy_ap'] if enemy else rules['base_ap'] + min(2, subject['character']['attributes']['body'] // 2)
 
 
+def high_ground(w, s, source, target):
+    """Elevation advantage for an attack, in the same integer scale as hex cover."""
+    tiles, rules = s['tiles'], w['rules']['combat']
+    rise = tiles[hx.key(source)].get('elevation', 0) - tiles[hx.key(target)].get('elevation', 0)
+    return max(0, rise) * rules['high_ground']
+
+
 def close(w, c, outcome, engine, beneficiary=None):
     enc = c['scene']['encounter']
     if not enc or not enc['active']:
@@ -227,7 +234,9 @@ def companion_turn(w, c, ally, engine):
     budget = chase(w, c, ally, target, enc['ap'][ally['id']], engine)
     cost = w['rules']['combat']['melee_ap']
     if hx.distance(ally['local']['pos'], t['local_pos']) == 1 and budget >= cost and materials.operable(ally,'field_staff'):
-        ok, roll = engine.check(w, ally, 'body', t['defense'], 'transversal', dict(action='attack'))
+        high = high_ground(w, c['scene'], ally['local']['pos'], t['local_pos'])
+        ok, roll = engine.check(w, ally, 'body', t['defense'], 'transversal',
+                                dict(action='attack', modifier=high, reasons=[f'high ground +{high}'] if high else []))
         factor=materials.weapon_use(w,ally)
         if ok:
             damage = max(1,int((5 + ally['character']['attributes']['body'])*factor))
@@ -255,10 +264,13 @@ def enemy_turn(w, c, engine):
     budget = chase(w, c, t, target, enc['ap']['threat'], engine, True)
     cost = w['rules']['combat']['melee_ap']
     if hx.distance(target['local']['pos'], t['local_pos']) == 1 and budget >= cost:
-        cover = c['scene']['tiles'][hx.key(target['local']['pos'])]['cover']
+        cover = c['scene']['tiles'][hx.key(target['local']['pos'])].get('cover', 0) * w['rules']['combat']['cover_bonus']
         guard = target.get('local_guard', 0)
+        high = high_ground(w, c['scene'], t['local_pos'], target['local']['pos'])
         ok, roll = engine.check(w, target, 'body', t['attack'], 'fieldcraft',
-                                dict(action='guard', modifier=cover + guard, reason=f'hex cover +{cover}, guarded stance +{guard}'))
+                                dict(action='guard', modifier=cover + guard - high,
+                                     reason=f'hex cover +{cover}, guarded stance +{guard}',
+                                     reasons=[f'enemy high ground −{high}'] if high else []))
         damage = 0 if ok else max(1, t['damage'] - (2 if guard else 0))
         defenders = [a for a in live.values() if a.get('owner') == target['id'] and a['health'] >= 35
                      and a.get('local_guard', 0) and hx.distance(a['local']['pos'], target['local']['pos']) <= 1]
@@ -364,9 +376,12 @@ def handle(w, p, intent, raw, engine):
             spend(w, c, p, rules['ranged_ap'] if ranged else rules['melee_ap'], engine)
             if ranged:
                 p['inventory']['scrap'] -= 1
-            cover = s['tiles'][hx.key(t['local_pos'])]['cover'] if ranged else 0
-            ok, mechanics = engine.check(w, p, 'body', t['defense'], 'ballistics' if ranged else 'transversal',
-                                          dict(action=op, modifier=-cover, reason=f'target hex cover −{cover}'))
+            cover = s['tiles'][hx.key(t['local_pos'])].get('cover', 0) * rules['cover_bonus'] if ranged else 0
+            high = high_ground(w, s, p['local']['pos'], t['local_pos'])
+            context = dict(action=op, modifier=high - cover, reasons=[f'high ground +{high}'] if high else [])
+            if cover:
+                context['reason'] = f'target hex cover −{cover}'
+            ok, mechanics = engine.check(w, p, 'body', t['defense'], 'ballistics' if ranged else 'transversal', context)
             factor=materials.weapon_use(w,p,ranged)
             if ok:
                 damage = max(1,int(((9 if ranged else 6) + p['character']['attributes']['body'])*factor))

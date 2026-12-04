@@ -14,7 +14,8 @@ LIMITS = {
                        'power_output': (2, 12), 'storage_cap': (10, 60), 'repair_dc': (8, 18)},
     'combat': {'base_ap': (6, 12), 'move_ap': (1, 2), 'melee_ap': (2, 5),
                'ranged_ap': (3, 6), 'guard_ap': (1, 4), 'parley_ap': (2, 5),
-               'enemy_ap': (4, 10), 'trigger_distance': (1, 3)},
+               'enemy_ap': (4, 10), 'trigger_distance': (1, 3),
+               'cover_bonus': (0, 2), 'high_ground': (0, 2)},
 }
 DEFAULTS = {
     'schema': 1,
@@ -23,7 +24,8 @@ DEFAULTS = {
     'infrastructure': {'cycle_ticks': 6, 'wear': 1, 'power_output': 5,
                        'storage_cap': 30, 'repair_dc': 12},
     'combat': {'base_ap': 8, 'move_ap': 1, 'melee_ap': 3, 'ranged_ap': 4,
-               'guard_ap': 2, 'parley_ap': 3, 'enemy_ap': 6, 'trigger_distance': 2},
+               'guard_ap': 2, 'parley_ap': 3, 'enemy_ap': 6, 'trigger_distance': 2,
+               'cover_bonus': 1, 'high_ground': 1},
 }
 PROFILES = {
     'balanced': {},

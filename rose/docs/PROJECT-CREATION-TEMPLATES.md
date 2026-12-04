@@ -7,7 +7,7 @@ Added 4 December 2026. This guide covers the **Rose-project v1** creation templa
 | Format | Written by | Carries | Never carries |
 | --- | --- | --- | --- |
 | `Rose-character` v2 (also Stem v2, THORNS v1) | **COMPREHENSIVE CHARACTER CREATION → EXPORT TEMPLATE** | One character creation record | Possessions, credentials, XP, world state |
-| `Rose-project` v1 (new) | **NEW WORLD → EXPORT PROJECT TEMPLATE** | Seed, generation profile, all nineteen variables and the current creation record | An existing world save, seat tokens, earned progress |
+| `Rose-project` v1 (new) | **NEW WORLD → EXPORT PROJECT TEMPLATE** | Seed, generation profile, all twenty-one variables and the current creation record | An existing world save, seat tokens, earned progress |
 | `Rose-infrastructure-blueprint` v1 | **EXPORT INFRASTRUCTURE** | Seed, rules, local tiles and public works of a running world | Session tokens and character records |
 
 A project template is the *new-field* counterpart of a character template: it describes a field you can create, not one you have already played.
@@ -17,7 +17,7 @@ A project template is the *new-field* counterpart of a character template: it de
 The engine menu's **NEW PROJECT** path holds the **NEW WORLD / PROJECT TEMPLATES AND INFRASTRUCTURE** panel. **SAVED PROJECT** offers the recorded room, a saved session and the stored project and character drafts instead of the template panel. The panel adds:
 
 - **Starter project** — the menu published by the host (`GET /catalog` → `engine.projects`).
-- **APPLY TEMPLATE** — fills the project name, seed, generation profile, all nineteen variables and, when present, the character creation fields. Nothing is created until **ENTER THE FIELD** is submitted, so every value can be reviewed or edited first.
+- **APPLY TEMPLATE** — fills the project name, seed, generation profile, all twenty-one variables and, when present, the character creation fields. Nothing is created until **ENTER THE FIELD** is submitted, so every value can be reviewed or edited first.
 - **SAVE PROJECT DRAFT / LOAD PROJECT DRAFT** — a browser `localStorage` draft. Storage failure is reported and never blocks play.
 - **EXPORT PROJECT TEMPLATE** — downloads `Rose-project.json` built from the visible fields.
 - **Import Rose project template** — accepts `.json` up to 64 KiB.
@@ -64,7 +64,7 @@ A starter uses a fixed seed, so applying it twice produces the same initial layo
 
 Unknown top-level keys are refused, so a forged field such as `permissions` or `inventory` is never silently dropped.
 
-Export always writes the fully resolved rules (all nineteen variables), so a shared template reproduces its field independently of the host's own `rules.json` defaults.
+Export always writes the fully resolved rules (all twenty-one variables), so a shared template reproduces its field independently of the host's own `rules.json` defaults.
 
 ## Host creation path
 

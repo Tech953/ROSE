@@ -1,3 +1,11 @@
+# Tactical terrain variables — validation (4 December 2026)
+
+Makes hex cover and elevation rules-driven in attack and guard resolution: `combat.cover_bonus` multiplies a hex's cover value and `combat.high_ground` pays per elevation step an attacker stands above its target. The engine now carries twenty-one variables.
+
+`python3 -m unittest discover -s tests` passes **471 tests in 33.626 seconds**. `tests/test_engine.py` adds five cases: the high-ground helper returns its rule-scaled bonus, pays nothing for attacking downhill, is silent and inert at a zero rule, a real crystallin shot records `high ground +2`, and `combat.cover_bonus` doubles a guarded stance's hex cover while the context bonus stays clamped at its documented ceiling. Two more cases check the new bounds (including rejected booleans and strings) and that every starter project carries both defaults.
+
+`node tests/ui-smoke.cjs --core` passes the launcher flow with **twenty-one** variable fields, both showing their defaults, and the engine line counting what the host declares; every existing flow still passes. The hex readout and destination options show cover and elevation. Full browser layout, and whether a phone can read the taller readout, remain untested.
+
 # Join links and QR — validation (4 December 2026)
 
 Adds `/j/<room code>`, a remembered explorer name for link arrivals, a link that resumes the seat this browser already holds, and a locally drawn QR on the launcher.

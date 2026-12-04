@@ -56,7 +56,10 @@ async function main(){
   await require('./ui-launcher.cjs')({context,ids});
   await require('./ui-join.cjs')({context,ids,base,setupInterface});
   await require('./ui-projects.cjs')({context,ids,document,get,base,all});
-  assert.equal(get('engine-fields').querySelectorAll('input').length,19);
+  assert.equal(get('engine-fields').querySelectorAll('input').length,21,'Two new terrain variables are offered');
+  assert.equal(Number(get('rule-combat-cover_bonus').value),1);
+  assert.equal(Number(get('rule-combat-high_ground').value),1);
+  assert.match(get('launcher-engine').textContent,/21 VARIABLES/);
   get('char-appearance').value='A repaired coat with rose seams';get('char-voice').value='Quiet, exact sentences';get('char-goal').value='Leave dependable public works';
   get('rule-generation-hostility').value=100;ids.name.value='Rose Explorer';ids.seed.value='ui-rose';await ids['join-form'].requestSubmit();
   assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);

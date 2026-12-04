@@ -466,6 +466,52 @@ class TacticalTests(RoseTest):
         self.assertFalse(self.c['scene']['encounter']['active'])
         self.assertIsNone(world.snapshot(self.w,self.p)['atlas']['navigation']['target'])
 
+    def equip_crystallin(self):
+        self.p['credentials'] = ['black.dot']
+        self.p['loadout'] = ['crystallin']
+
+    def test_high_ground_follows_its_rule_and_one_direction_only(self):
+        tiles = self.c['scene']['tiles']
+        here, there = self.p['local']['pos'], [2, 0]
+        tiles[hx.key(here)]['elevation'] = 2
+        tiles['2,0']['elevation'] = 0
+        self.assertEqual(tactical.high_ground(self.w, self.c['scene'], here, there), 2)
+        self.assertEqual(tactical.high_ground(self.w, self.c['scene'], there, here), 0, 'Attacking downhill is not a bonus')
+        self.w['rules']['combat']['high_ground'] = 0
+        self.assertEqual(tactical.high_ground(self.w, self.c['scene'], here, there), 0)
+        self.w['rules']['combat']['high_ground'] = 2
+        self.assertEqual(tactical.high_ground(self.w, self.c['scene'], here, there), 4)
+
+    def test_shot_from_height_records_its_ground_in_the_roll(self):
+        self.battle(pos=(2, 0))
+        self.equip_crystallin()
+        tiles = self.c['scene']['tiles']
+        tiles[hx.key(self.p['local']['pos'])]['elevation'] = 2
+        tiles['2,0'].update(elevation=0, cover=0)
+        self.act('shoot', '')
+        self.assertIn('high ground +2', self.p['last_check']['reasons'])
+
+    def test_high_ground_is_silent_at_zero(self):
+        self.w['rules']['combat']['high_ground'] = 0
+        self.battle(pos=(2, 0))
+        self.equip_crystallin()
+        tiles = self.c['scene']['tiles']
+        tiles[hx.key(self.p['local']['pos'])]['elevation'] = 2
+        tiles['2,0'].update(elevation=0, cover=0)
+        self.act('shoot', '')
+        self.assertFalse([reason for reason in self.p['last_check']['reasons'] if 'high ground' in reason])
+
+    def test_cover_bonus_scales_the_guarded_stance(self):
+        self.battle(pos=(1, 0))
+        tiles = self.c['scene']['tiles']
+        tiles[hx.key(self.p['local']['pos'])].update(cover=2, elevation=0)
+        tiles['1,0']['elevation'] = 0
+        self.w['rules']['combat']['cover_bonus'] = 2
+        tactical.enemy_turn(self.w, self.c, world)
+        record = self.p['last_check']
+        self.assertIn('hex cover +4, guarded stance +0', record['reasons'])
+        self.assertEqual(record['context'], 3, 'The context bonus stays clamped to its documented ceiling')
+
     def test_proximity_interrupts_exploration_with_the_same_scene(self):
         self.p['local']['pos'] = [2, 0]
         self.c['threat'] = dict(name='test construct', id='threat', health=30, defense=12, attack=11,
@@ -474,6 +520,19 @@ class TacticalTests(RoseTest):
         self.act('hex_move', '3,0')
         self.assertTrue(tactical.active(self.c))
         self.assertEqual(self.p['local']['pos'], [3, 0])
+
+
+class TerrainVariables(RoseTest):
+    def test_tactical_terrain_variables_are_bounded_and_defaulted(self):
+        for group, name, value in [('combat', 'cover_bonus', 3), ('combat', 'high_ground', -1),
+                                   ('combat', 'cover_bonus', '1'), ('combat', 'high_ground', True)]:
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                engine.validate({group: {name: value}})
+        rules = engine.validate({'combat': {'cover_bonus': 2, 'high_ground': 0}})
+        self.assertEqual((rules['combat']['cover_bonus'], rules['combat']['high_ground']), (2, 0))
+        for starter in engine.PROJECTS:
+            combat = engine.project(starter)['rules']['combat']
+            self.assertEqual((combat['cover_bonus'], combat['high_ground']), (1, 1))
 
 
 class PersistenceTests(unittest.TestCase):

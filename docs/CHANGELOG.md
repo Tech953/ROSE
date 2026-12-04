@@ -1,11 +1,13 @@
 # Unreleased
 
 - Open the interface on an engine menu: **NEW PROJECT** for field creation, **SAVED PROJECT** for recorded rooms, stored drafts and session resume.
-- Add the `Rose-project` v1 creation template: seed, profile, all nineteen variables and an optional character record in one bounded document.
+- Add the `Rose-project` v1 creation template: seed, profile, all twenty-one variables and an optional character record in one bounded document.
 - Add a new-world template menu with five starter projects, a browser draft, export and validated import; rejected files retain the current draft.
 - Let the host create a world from a validated project document and refuse requests that mix a project with seed, profile or rules.
 - Add join links (`/j/<room code>`) that fill and submit the room code, remember the last explorer name, and a launcher QR of the recorded room, drawn locally with a reachable host address.
 - Resume the seat a browser already holds when its join link reopens, instead of joining as a second explorer and losing the old character; an unrecognised seat is dropped and the link joins fresh.
+
+- Make cover and elevation tactical: hex cover and elevation apply through `combat.cover_bonus` and `combat.high_ground` in guard, melee and crystallin resolution, raising the engine to twenty-one variables; the launcher offers all of them and the hex readout shows both.
 
 # 0.19.0 — 2026-10-18
 

@@ -57,6 +57,7 @@ def resolve(w, subject, stat, dc, skill, engine, context=None):
         if climate in {'particulate storm','contrail squall'}: situation-=1; reasons.append('storm pressure −1')
     situation += context.get('modifier',0)
     if context.get('reason'): reasons.append(context['reason'])
+    for extra in context.get('reasons') or []: reasons.append(extra)
     situation = max(-3,min(3,situation))
     trust = min(1,subject.get('relationships',{}).get(npc['id'],{}).get('trust',0)//3) if npc else 0
     attitude = (1 if npc.get('attitude',50)>=70 else -1 if npc.get('attitude',50)<30 else 0) if npc else 0

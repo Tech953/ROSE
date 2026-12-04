@@ -23,6 +23,8 @@
     "guard_ap": 2,
     "parley_ap": 3,
     "enemy_ap": 6,
-    "trigger_distance": 2
+    "trigger_distance": 2,
+    "cover_bonus": 1,
+    "high_ground": 1
   }
 }
