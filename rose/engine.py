@@ -15,7 +15,7 @@ LIMITS = {
     'combat': {'base_ap': (6, 12), 'move_ap': (1, 2), 'melee_ap': (2, 5),
                'ranged_ap': (3, 6), 'guard_ap': (1, 4), 'parley_ap': (2, 5),
                'enemy_ap': (4, 10), 'trigger_distance': (1, 3),
-               'cover_bonus': (0, 2), 'high_ground': (0, 2)},
+               'cover_bonus': (0, 2), 'high_ground': (0, 2), 'sight_rise': (1, 3)},
 }
 DEFAULTS = {
     'schema': 1,
@@ -25,7 +25,7 @@ DEFAULTS = {
                        'storage_cap': 30, 'repair_dc': 12},
     'combat': {'base_ap': 8, 'move_ap': 1, 'melee_ap': 3, 'ranged_ap': 4,
                'guard_ap': 2, 'parley_ap': 3, 'enemy_ap': 6, 'trigger_distance': 2,
-               'cover_bonus': 1, 'high_ground': 1},
+               'cover_bonus': 1, 'high_ground': 1, 'sight_rise': 2},
 }
 PROFILES = {
     'balanced': {},

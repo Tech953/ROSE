@@ -1,3 +1,11 @@
+# Sight rise as a rule — validation (4 December 2026)
+
+The line-of-sight threshold that was hard-coded as `hexgrid.SIGHT_RISE` now lives in the engine as `combat.sight_rise` (1–3, default 2), and all four call sites (encounter interruption, action availability, shot resolution and parley) pass it from the world's rules. `hexgrid.visible()` keeps the same default so standalone geometry calls behave as before.
+
+`python3 -m unittest discover -s tests` passes **474 tests in 35.206 seconds**. `tests/test_engine.py` adds a bounds case — 0, 4, `"2"` and `True` rejected; 1–3 accepted; the default and every starter project at 2 — and a tactical case where a walkable ridge two steps above the line stops a crystallin shot at the default, then `sight_rise = 3` lets the same shot spend its charge and resolve. `tests/ui-smoke.cjs --core` checks **twenty-two** engine fields, including `sight_rise` at its default, and the launcher line counting them.
+
+The earlier fixed-threshold validation section below is kept as recorded at its date. Full browser layout and the in-world feel of the 1–3 range remain untested.
+
 # Height in line of sight — validation (4 December 2026)
 
 A hex now blocks sight when it stands far above the line between attacker and target, and an opaque hex far below it is seen over. Every other visibility rule is unchanged.

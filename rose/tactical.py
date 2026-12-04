@@ -46,7 +46,7 @@ def availability(w, c, p, engine):
             limit = {'attack': 1, 'shoot': 6, 'parley': 4}[op]
             if distance > limit or (op != 'parley' and distance < 1):
                 reason = f'Approach within {limit} visible hexes.'
-            elif not hx.visible(s['tiles'], p['local']['pos'], t['local_pos']):
+            elif not hx.visible(s['tiles'], p['local']['pos'], t['local_pos'], rules['sight_rise']):
                 reason = 'Something solid or high ground blocks line of sight.'
             elif op == 'shoot' and ('black.dot' not in p['credentials'] or 'crystallin' not in p['loadout']):
                 reason = 'Equip a registered crystallin before shooting.'
@@ -339,7 +339,7 @@ def handle(w, p, intent, raw, engine):
             scene.follow(w,c,p,engine)
             p['local_steps'] = p.get('local_steps', 0) + 1
             timing = p['local_steps'] % 6 == 0
-            if t and not t['resolved'] and hx.distance(destination, t['local_pos']) <= rules['trigger_distance'] and hx.visible(s['tiles'], destination, t['local_pos']):
+            if t and not t['resolved'] and hx.distance(destination, t['local_pos']) <= rules['trigger_distance'] and hx.visible(s['tiles'], destination, t['local_pos'], rules['sight_rise']):
                 mechanics += '\n' + begin(w, c, p, engine)
                 out += ' The construct reacts; this same scene enters turn-based combat.'
                 timing = False
@@ -368,7 +368,7 @@ def handle(w, p, intent, raw, engine):
             ranged = op == 'shoot'
             distance = hx.distance(p['local']['pos'], t['local_pos'])
             engine.require(1 <= distance <= (6 if ranged else 1), 'Move into weapon range: melee 1 hex; crystallin 6 hexes.')
-            engine.require(hx.visible(s['tiles'], p['local']['pos'], t['local_pos']), 'A solid structure, terrain prop or high ground blocks line of sight.')
+            engine.require(hx.visible(s['tiles'], p['local']['pos'], t['local_pos'], rules['sight_rise']), 'A solid structure, terrain prop or high ground blocks line of sight.')
             engine.require(materials.operable(p,'crystallin' if ranged else 'field_staff'),'Repair or replace the weapon before attacking.')
             if ranged:
                 engine.require('black.dot' in p['credentials'] and 'crystallin' in p['loadout'], 'A crystallin shot requires active registered equipment.')
@@ -403,7 +403,7 @@ def handle(w, p, intent, raw, engine):
             scene.pose(s, p, 'guard')
             out = 'You hold a guarded stance until your next turn.' if ok else 'The stance does not settle; its AP is spent.'
         elif op == 'parley':
-            engine.require(hx.distance(p['local']['pos'], t['local_pos']) <= 4 and hx.visible(s['tiles'], p['local']['pos'], t['local_pos']), 'Approach within four visible hexes to negotiate a transit protocol.')
+            engine.require(hx.distance(p['local']['pos'], t['local_pos']) <= 4 and hx.visible(s['tiles'], p['local']['pos'], t['local_pos'], rules['sight_rise']), 'Approach within four visible hexes to negotiate a transit protocol.')
             spend(w, c, p, rules['parley_ap'], engine)
             ok, mechanics = engine.check(w, p, 'rapport', 13, 'memetic', dict(action='parley'))
             scene.pose(s, p, 'talk')

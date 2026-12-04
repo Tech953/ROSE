@@ -67,7 +67,7 @@ def path(tiles, start, goal, occupied=()):
 SIGHT_RISE = 2
 
 
-def visible(tiles, start, goal):
+def visible(tiles, start, goal, sight_rise=SIGHT_RISE):
     """Ground on the line blocks sight when it stands far above it; rock far below it is seen over."""
     route = line(start, goal)[1:-1]
     low = tiles.get(key(start), {}).get('elevation', 0)
@@ -77,11 +77,11 @@ def visible(tiles, start, goal):
         if tile is None:
             return False
         sight = low + (high - low) * index / (len(route) + 1)
-        rise = tile.get('elevation', 0) - sight
+        offset = tile.get('elevation', 0) - sight
         if tile.get('opaque', False):
-            if rise > -SIGHT_RISE:
+            if offset > -sight_rise:
                 return False
-        elif rise >= SIGHT_RISE:
+        elif offset >= sight_rise:
             return False
     return True
 

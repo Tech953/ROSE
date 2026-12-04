@@ -29,7 +29,7 @@ The original Fallout manual, printed page 5–3, Table 5-1, lists walking at one
 
 ## Framework variables
 
-`rules.json` supports partial overrides with these exact keys. The game editor exposes all twenty-one variables. Integer bounds are inclusive.
+`rules.json` supports partial overrides with these exact keys. The game editor exposes all twenty-two variables. Integer bounds are inclusive.
 
 | Group | Variable | Default | Bounds | Implemented effect |
 |---|---|---:|---|---|
@@ -53,9 +53,10 @@ The original Fallout manual, printed page 5–3, Table 5-1, lists walking at one
 | combat | enemy_ap | 6 | 4–10 | Construct turn budget. |
 | combat | trigger_distance | 2 | 1–3 | Automatic encounter distance during local walking, with unobstructed line of sight. |
 
-Line of sight follows the axial line between two points. An opaque hex blocks it unless its own elevation stands far below that line, and walkable ground standing far above the line blocks it too; anything within one step of the line keeps the previous rule.
+Line of sight follows the axial line between two points and measures each hex against the height the line passes at that hex. `combat.sight_rise` is how many elevation steps clear of the line a hex must stand: walkable ground at that height or above blocks sight over it, and an opaque hex that far below the line no longer blocks the view. Hexes closer to the line keep the default rule, so opaque terrain blocks and walkable ground does not. At the default of two on the 0–2 elevation scale, a ridge can hide the far side and a rock in a valley can be seen over; raising the rule lets worlds see over lower ridges, lowering it makes small rises block.
 | combat | cover_bonus | 1 | 0–2 | Multiplier on a hex's cover value (0–2) when it defends a guarded stance or penalises a ranged attack. |
 | combat | high_ground | 1 | 0–2 | Bonus per elevation step an attacker stands above its target; attacking downhill gains nothing. |
+| combat | sight_rise | 2 | 1–3 | Elevation steps between a hex and the sight line at which walkable ground blocks sight above it, and at which opaque terrain below it stops blocking. |
 
 The fixed combat-care action costs three AP and one medkit. Maximum range is one hex for melee, six for crystallin, and four for parley. These constants and action handlers are explicit extension points in `tactical.py`.
 
@@ -167,7 +168,7 @@ Persistent ecological succession and physical construction live in `lifecycle.py
 
 Regional baked material/light recipes live in `tools/spectrum_models.py` and `static/lighting-signatures.json`. `static/lighting.js` adds optional bounded local spill with fixture/service/blocker checks. Source art is editable Blender; the game plays indexed sprites without runtime 3D or authoring dependencies.
 
-These new system bounds are implementation constants and records, not extra generation fields in the existing twenty-one-variable UI. Blueprint regeneration reproduces an initial seed/rules layout rather than replaying constructed nodes, owned plants, particle history or characters. The original Aurora server was not modified; its developer guide and bundle inventory are reference inputs only.
+These new system bounds are implementation constants and records, not extra generation fields in the existing twenty-two-variable UI. Blueprint regeneration reproduces an initial seed/rules layout rather than replaying constructed nodes, owned plants, particle history or characters. The original Aurora server was not modified; its developer guide and bundle inventory are reference inputs only.
 
 ## Powered optical framework
 

@@ -375,6 +375,23 @@ class TacticalTests(RoseTest):
         self.assertEqual(enc['ap'][self.p['id']], ap)
         self.assertEqual(self.p['inventory']['scrap'], scrap)
 
+    def test_sight_rise_rule_tunes_what_height_blocks(self):
+        self.battle(pos=(3, 0))
+        self.p['credentials'] = ['black.dot']
+        self.p['loadout'] = ['crystallin']
+        tiles = self.c['scene']['tiles']
+        start, goal = self.p['local']['pos'], self.c['threat']['local_pos']
+        route = hx.line(start, goal)[1:-1]
+        for pos in [start, goal] + route:
+            tiles[hx.key(pos)].update(passable=True, opaque=False, elevation=0)
+        tiles[hx.key(route[len(route) // 2])]['elevation'] = 2
+        with self.assertRaises(ValueError):
+            self.act('shoot', '')
+        self.w['rules']['combat']['sight_rise'] = 3
+        scrap = self.p['inventory']['scrap']
+        self.act('shoot', '')
+        self.assertEqual(self.p['inventory']['scrap'], scrap - 1)
+
     def test_registered_shot_spends_one_charge_and_records_cover(self):
         enc = self.battle(pos=(2, 0))
         self.p['credentials'] = ['black.dot']
@@ -550,14 +567,19 @@ class LineOfSight(RoseTest):
 class TerrainVariables(RoseTest):
     def test_tactical_terrain_variables_are_bounded_and_defaulted(self):
         for group, name, value in [('combat', 'cover_bonus', 3), ('combat', 'high_ground', -1),
-                                   ('combat', 'cover_bonus', '1'), ('combat', 'high_ground', True)]:
+                                   ('combat', 'cover_bonus', '1'), ('combat', 'high_ground', True),
+                                   ('combat', 'sight_rise', 0), ('combat', 'sight_rise', 4),
+                                   ('combat', 'sight_rise', '2'), ('combat', 'sight_rise', True)]:
             with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                 engine.validate({group: {name: value}})
         rules = engine.validate({'combat': {'cover_bonus': 2, 'high_ground': 0}})
         self.assertEqual((rules['combat']['cover_bonus'], rules['combat']['high_ground']), (2, 0))
+        self.assertEqual(engine.validate()['combat']['sight_rise'], 2)
+        self.assertEqual(engine.validate({'combat': {'sight_rise': 3}})['combat']['sight_rise'], 3)
         for starter in engine.PROJECTS:
             combat = engine.project(starter)['rules']['combat']
             self.assertEqual((combat['cover_bonus'], combat['high_ground']), (1, 1))
+            self.assertEqual(combat['sight_rise'], 2)
 
 
 class PersistenceTests(unittest.TestCase):
