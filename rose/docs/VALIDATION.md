@@ -1,3 +1,11 @@
+# Height in line of sight — validation (4 December 2026)
+
+A hex now blocks sight when it stands far above the line between attacker and target, and an opaque hex far below it is seen over. Every other visibility rule is unchanged.
+
+`python3 -m unittest discover -s tests` passes **473 tests in 34.064 seconds**. `tests/test_engine.py` adds two cases: walkable ground at `SIGHT_RISE` above a flat line blocks sight while one step less does not, and a rock two steps below a line between two high hexes is exposed while the same rock level with the line still blocks. Both use a flattened line of real tiles so only the height under test differs.
+
+No client code changed, so the interface flows and the canvas render output were not rerun; the fail messages for a blocked encounter and shot now mention high ground. Whether a phone-height or unusual aspect layout hides the message remains untested.
+
 # Tactical terrain variables — validation (4 December 2026)
 
 Makes hex cover and elevation rules-driven in attack and guard resolution: `combat.cover_bonus` multiplies a hex's cover value and `combat.high_ground` pays per elevation step an attacker stands above its target. The engine now carries twenty-one variables.

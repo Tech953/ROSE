@@ -52,6 +52,8 @@ The original Fallout manual, printed page 5–3, Table 5-1, lists walking at one
 | combat | parley_ap | 3 | 2–5 | AP to propose a transit truce. |
 | combat | enemy_ap | 6 | 4–10 | Construct turn budget. |
 | combat | trigger_distance | 2 | 1–3 | Automatic encounter distance during local walking, with unobstructed line of sight. |
+
+Line of sight follows the axial line between two points. An opaque hex blocks it unless its own elevation stands far below that line, and walkable ground standing far above the line blocks it too; anything within one step of the line keeps the previous rule.
 | combat | cover_bonus | 1 | 0–2 | Multiplier on a hex's cover value (0–2) when it defends a guarded stance or penalises a ranged attack. |
 | combat | high_ground | 1 | 0–2 | Bonus per elevation step an attacker stands above its target; attacking downhill gains nothing. |
 

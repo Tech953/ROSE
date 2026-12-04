@@ -64,9 +64,26 @@ def path(tiles, start, goal, occupied=()):
     return None
 
 
+SIGHT_RISE = 2
+
+
 def visible(tiles, start, goal):
-    return all(key(p) in tiles and not tiles[key(p)].get('opaque', False)
-               for p in line(start, goal)[1:-1])
+    """Ground on the line blocks sight when it stands far above it; rock far below it is seen over."""
+    route = line(start, goal)[1:-1]
+    low = tiles.get(key(start), {}).get('elevation', 0)
+    high = tiles.get(key(goal), {}).get('elevation', 0)
+    for index, pos in enumerate(route, 1):
+        tile = tiles.get(key(pos))
+        if tile is None:
+            return False
+        sight = low + (high - low) * index / (len(route) + 1)
+        rise = tile.get('elevation', 0) - sight
+        if tile.get('opaque', False):
+            if rise > -SIGHT_RISE:
+                return False
+        elif rise >= SIGHT_RISE:
+            return False
+    return True
 
 
 def parse(value):

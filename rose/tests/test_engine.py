@@ -522,6 +522,31 @@ class TacticalTests(RoseTest):
         self.assertEqual(self.p['local']['pos'], [3, 0])
 
 
+class LineOfSight(RoseTest):
+    def flatten(self, start, goal):
+        tiles = self.c['scene']['tiles']
+        for pos in hx.line(start, goal):
+            tiles[hx.key(pos)].update(passable=True, opaque=False, elevation=0)
+        return tiles
+
+    def test_ground_far_above_the_line_blocks_sight(self):
+        tiles = self.flatten([0, 0], [4, 0])
+        self.assertTrue(hx.visible(tiles, [0, 0], [4, 0]))
+        tiles['2,0']['elevation'] = hx.SIGHT_RISE
+        self.assertFalse(hx.visible(tiles, [0, 0], [4, 0]), 'A rise far above the line hides the far side')
+        tiles['2,0']['elevation'] = hx.SIGHT_RISE - 1
+        self.assertTrue(hx.visible(tiles, [0, 0], [4, 0]), 'A small rise is seen over')
+
+    def test_rock_far_below_the_line_is_seen_over(self):
+        tiles = self.flatten([0, 0], [4, 0])
+        tiles['0,0']['elevation'] = hx.SIGHT_RISE
+        tiles['4,0']['elevation'] = hx.SIGHT_RISE
+        tiles['2,0'].update(passable=False, opaque=True, elevation=0)
+        self.assertTrue(hx.visible(tiles, [0, 0], [4, 0]), 'Rock standing far below the line does not block it')
+        tiles['2,0']['elevation'] = 1
+        self.assertFalse(hx.visible(tiles, [0, 0], [4, 0]), 'Rock level with the line still blocks it')
+
+
 class TerrainVariables(RoseTest):
     def test_tactical_terrain_variables_are_bounded_and_defaulted(self):
         for group, name, value in [('combat', 'cover_bonus', 3), ('combat', 'high_ground', -1),

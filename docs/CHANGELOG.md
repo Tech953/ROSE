@@ -9,6 +9,8 @@
 
 - Make cover and elevation tactical: hex cover and elevation apply through `combat.cover_bonus` and `combat.high_ground` in guard, melee and crystallin resolution, raising the engine to twenty-one variables; the launcher offers all of them and the hex readout shows both.
 
+- Make height matter to line of sight: ground far above the line between two hexes blocks it and rock far below is seen over, while every other line of sight stays as it was.
+
 # 0.19.0 — 2026-10-18
 
 - Share a stable regional content grammar across Thorns, Stem and Rose.

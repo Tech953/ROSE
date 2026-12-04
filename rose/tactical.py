@@ -47,7 +47,7 @@ def availability(w, c, p, engine):
             if distance > limit or (op != 'parley' and distance < 1):
                 reason = f'Approach within {limit} visible hexes.'
             elif not hx.visible(s['tiles'], p['local']['pos'], t['local_pos']):
-                reason = 'A solid object blocks line of sight.'
+                reason = 'Something solid or high ground blocks line of sight.'
             elif op == 'shoot' and ('black.dot' not in p['credentials'] or 'crystallin' not in p['loadout']):
                 reason = 'Equip a registered crystallin before shooting.'
             elif op == 'shoot' and p['inventory']['scrap'] < 1:
@@ -368,7 +368,7 @@ def handle(w, p, intent, raw, engine):
             ranged = op == 'shoot'
             distance = hx.distance(p['local']['pos'], t['local_pos'])
             engine.require(1 <= distance <= (6 if ranged else 1), 'Move into weapon range: melee 1 hex; crystallin 6 hexes.')
-            engine.require(hx.visible(s['tiles'], p['local']['pos'], t['local_pos']), 'A solid structure or terrain prop blocks line of sight.')
+            engine.require(hx.visible(s['tiles'], p['local']['pos'], t['local_pos']), 'A solid structure, terrain prop or high ground blocks line of sight.')
             engine.require(materials.operable(p,'crystallin' if ranged else 'field_staff'),'Repair or replace the weapon before attacking.')
             if ranged:
                 engine.require('black.dot' in p['credentials'] and 'crystallin' in p['loadout'], 'A crystallin shot requires active registered equipment.')
