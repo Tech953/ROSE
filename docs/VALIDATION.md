@@ -1,3 +1,11 @@
+# Roving travel — validation (4 December 2026)
+
+`world.crossing_result()` now calls `combat.roam()` after a sector crossing, using the same deterministic roll as a resting camp: `engine.rng(seed, 'roam', sector, tick)` with a chance of half the world's `generation.hostility`, capped at 50%. The draw still refuses while an unresolved construct is already present. The crossing message names the arriving rover.
+
+`python3 -m unittest discover -s tests` passes **491 tests in 36.135 seconds**. `RovingTravel` checks that two identical worlds with the same seed, sector and tick draw the same construct, and that a crossing calls the roving helper with the arriving sector and the expected chance. The complete `node tests/ui-smoke.cjs` six-flow regression exits 0; the animation, art-direction, material and weather flows now wait for all 23 dynamically built engine fields before reading them, removing a startup race exposed by the larger variable set.
+
+The rover was exercised through the host resolver and the modelled interface flow, not a full browser layout; the deterministic draw is seeded and tested, not statistically benchmarked.
+
 # Engagement facing — validation (4 December 2026)
 
 `tactical.begin()` now turns every human and ally toward the construct and points the construct at the initiating explorer before initiative runs, rather than at the first player in the room. Previously both sides defaulted to heading 0, so a construct standing east of the player read as facing away and the first strike received the rear bonus. The first case checks both saved headings, the preview's zero facing bonus and the absence of `rear facing` in the first committed check's reasons. A second two-player case puts the host east of the construct and the second player west, has the second player start the encounter, and confirms the construct faces west: that player's opening attack is not a rear attack. The old code used `humans[0]` (the host), which would have granted the second player the rear bonus.

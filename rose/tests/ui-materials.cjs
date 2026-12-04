@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 function find(node,predicate){if(predicate(node))return node;for(const child of node.children||[]){const hit=find(child,predicate);if(hit)return hit;}return null;}
 module.exports=async function({base,tmp,setupInterface,canvasModule,root}){
  const rig=setupInterface(base,tmp),{context,ids}=rig,read=()=>vm.runInContext('state',context);
- for(let n=0;n<100&&!context.RoseCreator.ready;n++)await new Promise(r=>setTimeout(r,10));
+ for(let n=0;n<100&&!(context.RoseCreator.ready&&ids['engine-fields'].querySelectorAll('input').length===23);n++)await new Promise(r=>setTimeout(r,10));
  ids.name.value='Material keeper';ids.seed.value='material-ui';rig.document.getElementById('rule-generation-hostility').value=0;
  await ids['join-form'].requestSubmit();await ids.start.click();
  if(canvasModule)await context.RosePrefabs.ready;

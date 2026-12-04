@@ -472,6 +472,8 @@ def crossing_result(w,p,destination):
         if 'filter_graft' not in p['loadout'] or 'black.dot' not in p['credentials'] or not materials.operable(p,'filter_graft'):survival.harm(p,'particulate irritation',True)
         out+=' The exposed crossing costs 8 health and records a strained leg; unfiltered exposure may cause irritation.'
     elif not storm and not ok:p['energy']=clamp(p['energy']-2);out+=' An awkward crossing costs two additional energy.'
+    roamer=combat.roam(w,dest,sys.modules[__name__],min(50,w['rules']['generation']['hostility']//2))
+    if roamer:out+=' A '+roamer['name']+' is drawn to the crossing.'
     return out,mechanics
 
 def cross_sector(w,p,destination):

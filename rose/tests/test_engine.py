@@ -603,6 +603,33 @@ class TacticalTests(RoseTest):
         self.assertEqual(self.p['local']['pos'], [3, 0])
 
 
+class RovingTravel(RoseTest):
+    def test_the_same_seed_sector_and_tick_draw_the_same_rover(self):
+        worlds = []
+        for _ in range(2):
+            w = world.new_world('roam-seed')
+            p = world.add_player(w, 'Walker', 'NanoClad Scout')
+            w.update(code='ROAM', started=True, tick=4)
+            c = world.local(w, p)
+            c['threat'] = None
+            worlds.append((w, c))
+        (w1, c1), (w2, c2) = worlds
+        self.assertEqual(world.combat.roam(w1, c1, world, 100), world.combat.roam(w2, c2, world, 100))
+        self.assertEqual(c1['threat'], c2['threat'])
+
+    def test_crossing_into_a_sector_can_draw_a_rover(self):
+        roamer = dict(name='roving test construct')
+        x, y = self.p['pos']
+        destination = [x + 1, y]
+        with patch('world.combat.roam', return_value=roamer) as roam:
+            out, mechanics = world.crossing_result(self.w, self.p, destination)
+        self.assertIn('roving test construct', out)
+        roam.assert_called_once()
+        _, sector, _, chance = roam.call_args.args
+        self.assertEqual((sector['x'], sector['y']), tuple(destination))
+        self.assertEqual(chance, min(50, self.w['rules']['generation']['hostility'] // 2))
+        self.assertIn('body', mechanics)
+
 class SightCache(RoseTest):
     def test_repeated_reads_reuse_sight_until_terrain_changes(self):
         scene._SIGHT_CACHE.clear()

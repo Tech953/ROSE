@@ -7,7 +7,7 @@
 - Let crystallin fire crack adjacent stone cover and eventually break it into walkable rubble, and let wounded constructs below 15 health give up their approach for better cover or a broken line.
 - Keep local exploration memory: hexes within three of a unit stay surveyed, distant hexes are dimmed and marked UNEXPLORED, and walking reveals the next ring.
 - Spend 3 XP on `train <skill>` to raise a proficiency by one to its maximum of 3.
-- Let a resting camp draw a roving construct, and memoise per-scene sight by observer, rule and terrain signature without saving the cache.
+- Let a resting camp or a sector crossing draw a roving construct from the same seeded sector/tick roll, and memoise per-scene sight by observer, rule and terrain signature without saving the cache.
 
 - Open the interface on an engine menu: **NEW PROJECT** for field creation, **SAVED PROJECT** for recorded rooms, stored drafts and session resume.
 - Add the `Rose-project` v1 creation template: seed, profile, all twenty-one variables and an optional character record in one bounded document.
