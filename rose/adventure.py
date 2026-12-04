@@ -7,7 +7,7 @@ import companions
 import generation
 import lore
 
-ACTS={'goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','contract','survey','talk'}
+ACTS={'goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','contract','survey','talk','train'}
 PERSONAS={
  'thorns':('Iri Thread','THORNS fabricator','THORNS','practical, reciprocal','We stitch a route into every layer. Tell me what you can carry, and what you need to leave behind.'),
  'arcturion':('Sen Ledger','contract keeper','THORNS','measured, welcoming','A contract should say what will be done, where, and for whom. Your name belongs beside your actual commitment.'),
@@ -162,6 +162,14 @@ def handle(w,p,intent,raw,engine):
    if blueprint!='none' and blueprint not in p['loadout']:p['loadout'].append(blueprint)
    out='Field-scope black.dot and Merc Tag registration recorded. The selected starting mod may now support listed checks; no administrator clearance is granted.'
   else:out='The proposed registration needs clearer scope. No scrap or credential changes hands.'
+ elif op=='train':
+  require(target in chars.SKILLS,'Name a registered skill, for example train metallurgy.')
+  skills=chars.ensure(p)['skills'];current=skills.get(target,0)
+  require(current<3,'That proficiency is already at its recorded maximum of 3.')
+  require(p.get('xp',0)>=3,'Training requires 3 experience; '+str(p.get('xp',0))+' is recorded.')
+  p['xp']-=3;skills[target]=current+1
+  out='You spend 3 experience on '+chars.SKILLS[target]['label']+'; proficiency is now '+str(current+1)+'/3. The change applies to later checks.'
+  time=True
  elif op=='study':
   skill='nullsurvey' if p['remote'] else STUDY_SKILLS.get(lm['id'] if lm else '',{'WN_TOWER':'druid','CITY_CLOUD_S':'metallurgy','ENACT_HILLS':'history','AETHERGALE':'aether'}[c['region']])
   if skill=='lifestring':skill='community' # No extraction/resurrection practice is implemented.

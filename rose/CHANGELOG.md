@@ -1,5 +1,13 @@
 # Unreleased
 
+- Preview both attacks before committing: the field shows distance, AP, scrap, target defense, the resolver's real bonus, hit chance, expected damage, cover, height and the first blocking hex; committed actions retain a structured receipt with the D20 result.
+- Add a sight and cover overlay, a saved six-way facing modifier (`combat.facing_bonus`, 0–2, default 1, raising the engine to twenty-three variables), and a turn strip with round, health, AP and the construct's intent.
+- Add overwatch: reserve one scrap and the ranged AP cost, then fire when the construct begins its turn in a visible line; the stance clears on the owner's next turn.
+- Let crystallin fire crack adjacent stone cover and eventually break it into walkable rubble, and let wounded constructs below 15 health give up their approach for better cover or a broken line.
+- Keep local exploration memory: hexes within three of a unit stay surveyed, distant hexes are dimmed and marked UNEXPLORED, and walking reveals the next ring.
+- Spend 3 XP on `train <skill>` to raise a proficiency by one to its maximum of 3.
+- Let a resting camp draw a roving construct, and memoise per-scene sight by observer, rule and terrain signature without saving the cache.
+
 - Open the interface on an engine menu: **NEW PROJECT** for field creation, **SAVED PROJECT** for recorded rooms, stored drafts and session resume.
 - Add the `Rose-project` v1 creation template: seed, profile, all twenty-one variables and an optional character record in one bounded document.
 - Add a new-world template menu with five starter projects, a browser draft, export and validated import; rejected files retain the current draft.

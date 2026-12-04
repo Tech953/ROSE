@@ -44,7 +44,7 @@ DIRS = {'north':(0,-1),'east':(1,0),'south':(0,1),'west':(-1,0)}
 ALIASES = {'n':'north','e':'east','s':'south','w':'west'}
 MAX_CELLS = 2048
 MAX_COORD = 10000
-ACTIONS = ['look','inspect','listen','move','forage','water','salvage','restore','plant','shelter','rest','wait','talk','trade','negotiate','help','contract','survey','inventory','map','remote','return','eat','drink','goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue']
+ACTIONS = ['look','inspect','listen','move','forage','water','salvage','restore','plant','shelter','rest','wait','talk','trade','negotiate','help','contract','survey','inventory','map','remote','return','eat','drink','goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','train']
 ACTIONS += sorted(companions.ACTS | institutions.ACTS | combat.ACTS)
 ACTIONS = sorted(set(ACTIONS) | tactical.ACTS | infrastructure.ACTS | navigation.ACTS | interactions.ACTS | lifecycle.ACTS)
 ACTIONS = sorted(set(ACTIONS) | particles.ACTS | machines.ACTS | materials.ACTS)
@@ -53,6 +53,7 @@ HELP = 'Mapped travel: go to ED.NET; travel next; ask about history; accept deli
 HELP += ' Companions: recruit NAME; speak with NAME about lore; task NAME repair; share NAME water; care for NAME; dismiss NAME. Institutions: business; buy medkit; sell food; work business; inspect infrastructure; operate infrastructure; build relay. Encounters: attack; shoot; guard; parley; flee.'
 HELP += ' Rose field scene: hex 1,-1; engage; end turn; combat care. Generated structures: inspect structure water; repair structure water; draw structure water; toggle structure power; accept infrastructure contract; complete infrastructure contract. Approach structures on the local scene before physical work.'
 HELP += ' World map: world map; go to ED.NET; go to 3.2,4.1; stop travel; resume travel; enter location. Clicking any accessible map point starts continuous travel; local hexes apply inside locations.'
+HELP += ' Progression: train metallurgy spends 3 XP to raise that proficiency by one, to its recorded maximum of 3. Field combat previews both attacks, marks unexplored hexes, and offers SIGHT OVERLAY for cover and line of sight.'
 HELP += ' Local objects: look at structure water; look at unit NPC_ID; look at hex 1,0; ask NAME to make room. Right-click the local view to cycle cursor modes; hold in Interact mode for the action menu.'
 HELP += ' Environment: inspect environment; tend soil; compost litter. Construction: plan shelter 1,0; work project project-1; cancel project project-1. Reserve materials, approach the site and fit each work stage.'
 HELP += ' Particles: inspect particles; excite particles; tune spectrum cyan steady (or jade/amber/rose/violet and alternating/boundary); quench resonance; sample particle ID; deposit particle ID. Void: prepare void expedition; enter void_null; advance void 0 (or 1, 2); retreat void; return from void. Preparation needs field registration, a sheltered workshop, material resources and local standing.'
@@ -296,6 +297,8 @@ def parse(text):
       ('map',r'\b(map|routes|where am i)\b'),('inspect',r'\b(inspect|examine|touch|observe)\b'),
       ('look',r'\b(look|describe|surroundings|help commands)\b'),
     ]
+    trained=re.search(r'\btrain\s+(?:in\s+)?([a-z_]+)',s)
+    if trained:return dict(action='train',target=trained.group(1)),None
     for action,pattern in patterns:
         if re.search(pattern,s):
             target=next((v for v in ['food','water','scrap','seed'] if re.search(r'\b'+v+r'\b',s)),'')
@@ -400,6 +403,8 @@ def act(w,p,intent,raw='',following_route=False):
         ok,mechanics=check(w,p,'body',8,'fieldcraft');field='food_need' if action=='eat' else 'thirst';p[field]=clamp(p[field]-(45 if ok else 35));p['energy']=clamp(p['energy']+8);out=f'You use one {resource} and reduce your {field.replace("_"," ")}. '+('The preparation holds well.' if ok else 'An inefficient preparation leaves some need unresolved.')
     elif action=='rest':
         require(c['shelter']>0,'Find or build a shelter before resting.');ok,mechanics=check(w,p,'body',8,'fieldcraft');p['energy']=clamp(p['energy']+(35 if ok else 25));p['sleep']=0;p['health']=clamp(p['health']+(15 if ok else 8));out='You rest behind a maintained windbreak. You regain energy and health; the world continues to move.'
+        roamer=combat.roam(w,c,sys.modules[__name__],min(70,w['rules']['generation']['hostility']+c.get('pressure',0)//4))
+        if roamer:out+=' A '+roamer['name']+' follows the camp\'s stored supplies into the local field.'
     elif action=='wait':out='You let a world cycle pass without intervening.'
     elif action in ['talk','trade','negotiate','help']:
         a=present_actor(w,p);require(a is not None,'No traveler is currently here. They may have moved to seek supplies or safer ground.')

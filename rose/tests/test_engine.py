@@ -499,6 +499,54 @@ class TacticalTests(RoseTest):
         self.assertFalse(self.c['scene']['encounter']['active'])
         self.assertIsNone(world.snapshot(self.w,self.p)['atlas']['navigation']['target'])
 
+    def test_overwatch_reserves_a_charge_and_fires_on_the_construct_turn(self):
+        self.equip_crystallin()
+        enc = self.battle(pos=(2, 0))
+        threat = self.c['threat']
+        threat['local_pos'] = [2, 0]
+        scrap, ap = self.p['inventory']['scrap'], enc['ap'][self.p['id']]
+        self.act('overwatch', '')
+        self.assertTrue(self.p['local_overwatch'])
+        self.assertEqual(self.p['inventory']['scrap'], scrap - 1)
+        self.assertEqual(enc['ap'][self.p['id']], ap - self.w['rules']['combat']['ranged_ap'])
+        health = threat['health']
+        tactical.enemy_turn(self.w, self.c, world)
+        self.assertLess(threat['health'], health)
+        self.assertFalse(self.p['local_overwatch'])
+        self.assertIn('overwatch', [entry['action'] for entry in enc['receipts']])
+
+    def test_a_shot_breaks_adjacent_stone_cover_into_rubble(self):
+        self.equip_crystallin()
+        self.battle(pos=(2, 0))
+        tiles, threat = self.c['scene']['tiles'], self.c['threat']
+        threat['local_pos'] = [2, 0]
+        for pos in hx.neighbors([2, 0]):
+            tiles[hx.key(pos)].update(passable=True, opaque=False, prefab='ground', elevation=0, cover=0)
+        rock = tiles['2,1']
+        rock.update(passable=False, opaque=True, prefab='rock', elevation=0)
+        world.materials.ensure(rock, 'stone', self.w['tick'], 2)
+        rock['condition'] = 10
+        tiles['2,0']['cover'] = 1
+        self.act('shoot', '')
+        self.assertEqual(rock['condition'], 0)
+        self.assertTrue(rock['material_state']['destroyed'])
+        self.assertEqual((rock['passable'], rock['opaque'], rock['prefab']), (True, False, 'rubble'))
+        self.assertEqual(tiles['2,0']['cover'], 0)
+
+    def test_wounded_construct_gives_up_its_approach_for_cover(self):
+        self.battle(health=10)
+        threat = self.c['threat']
+        threat['local_pos'] = [3, 0]
+        tiles = self.c['scene']['tiles']
+        for pos in hx.neighbors([3, 0]):
+            tiles[hx.key(pos)].update(passable=True, opaque=False, prefab='ground', elevation=0, cover=0)
+        tiles['3,1'].update(passable=True, cover=2, opaque=False, elevation=0)
+        step = tactical.cover_step(self.w, self.c, [3, 0], self.p['local']['pos'],
+                                   scene.occupied(self.w, self.c, 'threat'))
+        self.assertEqual(step, [3, 1])
+        tactical.enemy_turn(self.w, self.c, world)
+        self.assertEqual(threat['local_pos'], [3, 1])
+
     def equip_crystallin(self):
         self.p['credentials'] = ['black.dot']
         self.p['loadout'] = ['crystallin']
@@ -554,6 +602,57 @@ class TacticalTests(RoseTest):
         self.assertTrue(tactical.active(self.c))
         self.assertEqual(self.p['local']['pos'], [3, 0])
 
+
+class SightCache(RoseTest):
+    def test_repeated_reads_reuse_sight_until_terrain_changes(self):
+        scene._SIGHT_CACHE.clear()
+        first = world.snapshot(self.w, self.p)['scene']
+        self.assertEqual(len(scene._SIGHT_CACHE), 1)
+        self.assertNotIn('_sight', first)
+        world.snapshot(self.w, self.p)
+        self.assertEqual(len(scene._SIGHT_CACHE), 1, 'The same observer and terrain reuse one entry')
+        self.c['scene']['tiles']['2,0']['elevation'] += 1
+        world.snapshot(self.w, self.p)
+        self.assertEqual(len(scene._SIGHT_CACHE), 2, 'Changed terrain is a new sight entry')
+
+    def test_a_resting_camp_can_draw_a_roving_construct(self):
+        self.c['shelter'] = 2
+        self.c['threat'] = None
+        roamer = dict(name='roving salvage drone')
+        with patch('world.combat.roam', return_value=roamer):
+            result = self.act('rest')
+        self.assertIn('roving salvage drone', result['text'])
+        self.assertTrue(world.combat.roam(self.w, self.c, world, 100))
+        self.assertIsNone(world.combat.roam(self.w, self.c, world, 100), 'One unresolved construct at a time')
+
+class TrainingSink(RoseTest):
+    def test_experience_buys_a_capped_skill_rating(self):
+        intent, error = world.parse('train metallurgy')
+        self.assertIsNone(error)
+        self.assertEqual(intent, dict(action='train', target='metallurgy'))
+        self.p['xp'] = 4
+        before = self.p['character']['skills'].get('metallurgy', 0)
+        result = world.act(self.w, self.p, intent)
+        self.assertIn('proficiency is now', result['text'])
+        self.assertEqual(self.p['xp'], 1)
+        self.assertEqual(self.p['character']['skills']['metallurgy'], before + 1)
+        with self.assertRaisesRegex(ValueError, '3 experience'):
+            world.act(self.w, self.p, intent)
+        self.p['xp'] = 9
+        self.p['character']['skills']['metallurgy'] = 3
+        with self.assertRaisesRegex(ValueError, 'maximum'):
+            world.act(self.w, self.p, intent)
+
+class ExplorationMemory(RoseTest):
+    def test_near_hexes_are_known_and_distant_ones_are_revealed_by_walking(self):
+        scene = world.snapshot(self.w, self.p)['scene']
+        self.assertTrue(scene['tiles']['3,0']['explored'])
+        self.assertFalse(scene['tiles']['6,0']['explored'], 'The outer ring is not yet surveyed')
+        self.assertIn('3,0', self.c['scene']['explored'])
+        self.p['local']['pos'] = [4, 0]
+        scene = world.snapshot(self.w, self.p)['scene']
+        self.assertTrue(scene['tiles']['6,0']['explored'], 'Walking reveals the next ring')
+        self.assertIn('6,0', self.c['scene']['explored'])
 
 class ActionPreview(RoseTest):
     def test_preview_matches_the_resolver_it_forecasts(self):

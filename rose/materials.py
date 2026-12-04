@@ -139,6 +139,21 @@ def collapse_rock(w, c, tile, engine):
     cell_record(w,c,'A stone prop collapses into persistent debris.',source='hex:'+hx.key(tile['pos']))
 
 
+def breach(w, c, tile, engine, amount=22):
+    """Sustained fire can break a stone prop into walkable rubble, removing its cover."""
+    if tile.get('prefab') != 'rock' or tile.get('breached'):
+        return False
+    ensure(tile, 'stone', w['tick'], 2)
+    if not damage(tile, amount, w['tick'], 'weapon fire'):
+        cell_record(w, c, 'A stone prop is cracked but still stands.', source='hex:' + hx.key(tile['pos']))
+        return False
+    tile.update(passable=True, opaque=False, elevation=0, cover=0, prefab='rubble', breached=True)
+    engine.lifecycle.cover(c['scene'])
+    animations.collapse(c['scene'], 'hex:' + hx.key(tile['pos']), tile)
+    cell_record(w, c, 'A stone prop breaks into walkable rubble; its cover is gone.', source='hex:' + hx.key(tile['pos']))
+    return True
+
+
 def advance(w, engine):
     for c in w['cells'].values():
         climate = engine.weather(w, c)

@@ -6,7 +6,7 @@ import survival
 import materials
 import animations
 
-ACTS = {'hex_move', 'engage', 'end_turn', 'attack', 'shoot', 'guard', 'parley', 'flee', 'combat_care'}
+ACTS = {'hex_move', 'engage', 'end_turn', 'attack', 'shoot', 'guard', 'parley', 'flee', 'combat_care', 'overwatch'}
 
 
 def any_active(w):
@@ -26,7 +26,8 @@ def availability(w, c, p, engine):
               'Return from remote observation before acting in the field.' if p['remote'] else '')
     result = {}
     costs = dict(hex_move=rules['move_ap'], attack=rules['melee_ap'], shoot=rules['ranged_ap'],
-                 guard=rules['guard_ap'], parley=rules['parley_ap'], combat_care=3, flee=rules['move_ap'])
+                 guard=rules['guard_ap'], parley=rules['parley_ap'], combat_care=3, flee=rules['move_ap'],
+                 overwatch=rules['ranged_ap'])
     for op in ACTS:
         reason = common
         if not reason:
@@ -54,6 +55,15 @@ def availability(w, c, p, engine):
                 reason = 'A shot requires one scrap charge.'
             elif op in {'attack','shoot'} and not materials.operable(p,'crystallin' if op=='shoot' else 'field_staff'):
                 reason = 'Repair or replace the worn weapon before attacking.'
+        if not reason and op == 'overwatch':
+            if p.get('local_overwatch'):
+                reason = 'You are already watching this approach.'
+            elif 'black.dot' not in p['credentials'] or 'crystallin' not in p['loadout']:
+                reason = 'Overwatch requires active registered crystallin equipment.'
+            elif p['inventory']['scrap'] < 1:
+                reason = 'Overwatch reserves one scrap charge.'
+            elif not materials.operable(p, 'crystallin'):
+                reason = 'Repair or replace the worn crystallin before watching.'
         if not reason and op == 'combat_care':
             if p['health'] == 100 and not p['injuries'] and not p['ailments']:
                 reason = 'No care is currently needed.'
@@ -74,7 +84,8 @@ def parse(text):
     if match:
         return dict(action='hex_move', target=match.group(1))
     exact = {'engage': 'engage', 'begin combat': 'engage', 'end turn': 'end_turn',
-             'pass turn': 'end_turn', 'combat care': 'combat_care'}
+             'pass turn': 'end_turn', 'combat care': 'combat_care', 'overwatch': 'overwatch',
+             'watch approach': 'overwatch'}
     return dict(action=exact[value], target='') if value in exact else None
 
 
@@ -97,6 +108,33 @@ def log(w, c, text):
 def points(w, subject, enemy=False):
     rules = w['rules']['combat']
     return rules['enemy_ap'] if enemy else rules['base_ap'] + min(2, subject['character']['attributes']['body'] // 2)
+
+
+def cover_rock(s, pos):
+    """The nearest stone prop that grants cover to a hex."""
+    for neighbor in hx.neighbors(pos):
+        tile = s['tiles'].get(hx.key(neighbor))
+        if tile and tile.get('prefab') == 'rock' and tile.get('opaque'):
+            return tile
+    return None
+
+
+def cover_step(w, c, start, target_pos, occupied):
+    """One adjacent hex that adds cover or breaks the target's line, if one is better."""
+    s, rules = c['scene'], w['rules']['combat']
+    current = s['tiles'].get(hx.key(start), {})
+    best = None
+    for pos in hx.neighbors(start):
+        tile = s['tiles'].get(hx.key(pos))
+        if not tile or not tile['passable'] or pos in occupied or list(pos) == list(target_pos):
+            continue
+        hidden = not hx.visible(s['tiles'], target_pos, pos, rules['sight_rise'])
+        score = (tile.get('cover', 0), int(hidden), tile.get('elevation', 0), -hx.distance(pos, target_pos))
+        if best is None or score > best[0]:
+            best = (score, pos)
+    if best and (best[0][0] > current.get('cover', 0) or best[0][1]):
+        return best[1]
+    return None
 
 
 def high_ground(w, s, source, target):
@@ -247,6 +285,7 @@ def next_turn(w, c, engine):
             enc['ap'][who] = points(w, live.get(who), who == 'threat')
             if who in live:
                 live[who]['local_guard'] = 0
+                live[who]['local_overwatch'] = False
             return
 
 
@@ -325,14 +364,73 @@ def companion_turn(w, c, ally, engine):
     enc['ap'][ally['id']] = budget
 
 
+def overwatch_shot(w, c, engine):
+    """Resolve prepared crystallin shots when the construct begins its turn in a watched line."""
+    enc, t, s, rules = c['scene'].get('encounter'), c.get('threat'), c['scene'], w['rules']['combat']
+    if not enc or not enc['active'] or not t or t['resolved'] or t['health'] <= 0:
+        return False
+    fired = False
+    for p in w['players']:
+        if not p.get('local_overwatch') or p.get('health', 0) <= 0 or p['pos'] != [c['x'], c['y']]:
+            continue
+        p['local_overwatch'] = False
+        enc.setdefault('overwatch', {}).pop(p['id'], None)
+        if hx.distance(p['local']['pos'], t['local_pos']) > 6:
+            log(w, c, p['name'] + ' holds the watched line; the construct is beyond crystallin range.')
+            continue
+        if not hx.visible(s['tiles'], p['local']['pos'], t['local_pos'], rules['sight_rise']):
+            log(w, c, p['name'] + ' loses the watched line as the construct moves behind cover.')
+            continue
+        cover = s['tiles'][hx.key(t['local_pos'])].get('cover', 0) * rules['cover_bonus']
+        high = high_ground(w, s, p['local']['pos'], t['local_pos'])
+        face, face_reason = facing_advantage(w, t, p['local']['pos'])
+        ok, roll = engine.check(w, p, 'body', t['defense'], 'ballistics',
+                                dict(action='overwatch', modifier=high - cover + face,
+                                     reason=f'target hex cover −{cover}' if cover else '',
+                                     reasons=[r for r in [f'high ground +{high}' if high else '', face_reason] if r]))
+        factor = materials.weapon_use(w, p, True)
+        damage = max(1, int((9 + p['character']['attributes']['body']) * factor)) if ok else 0
+        if damage:
+            t['health'] = max(0, t['health'] - damage)
+        t['pose_serial'] = t.get('pose_serial', 0) + 1
+        animations.strike(s, p['id'], p['local']['pos'], 'unit:threat', t['local_pos'], damage, True)
+        scene.face(p, t['local_pos'])
+        log(w, c, p['name'] + ' fires from overwatch for ' + str(damage) + ' construct damage. ' + roll)
+        receipt(w, c, p['name'], 'overwatch', f'{damage} construct damage' if damage else 'no opening', roll)
+        fired = True
+        if t['health'] <= 0:
+            close(w, c, 'disabled', engine, p)
+            return True
+    return fired
+
+
 def enemy_turn(w, c, engine):
     enc, t = c['scene']['encounter'], c['threat']
+    overwatch_shot(w, c, engine)
+    if not enc['active']:
+        return
     live = subjects(w, c, enc)
     if not live:
         close(w, c, 'withdrawn', engine)
         return
     target = min(live.values(), key=lambda a: (hx.distance(a['local']['pos'], t['local_pos']), a['id']))
-    budget = chase(w, c, t, target, enc['ap']['threat'], engine, True)
+    budget, took_cover = enc['ap']['threat'], False
+    if t['health'] < 15 and hx.distance(t['local_pos'], target['local']['pos']) > 1:
+        start = t['local_pos'][:]
+        step = cover_step(w, c, start, target['local']['pos'], scene.occupied(w, c, 'threat'))
+        if step:
+            t['local_pos'] = step[:]
+            t['trail'] = [start, step[:]]
+            t['pose_serial'] = t.get('pose_serial', 0) + 1
+            t['facing'] = animations.facing(start, step)
+            animations.emit(c['scene'], 'move', 'threat', animations.STEP_MS, pose='walk',
+                            path=[start, step[:]], facing=t['facing'])
+            budget = max(0, budget - w['rules']['combat']['move_ap'])
+            took_cover = True
+            log(w, c, t['name'] + ' breaks into cover; the wounded construct gives up its approach.')
+            receipt(w, c, t['name'], 'move', f'moved to cover at {step}')
+    if not took_cover:
+        budget = chase(w, c, t, target, budget, engine, True)
     cost = w['rules']['combat']['melee_ap']
     if hx.distance(target['local']['pos'], t['local_pos']) == 1 and budget >= cost:
         cover = c['scene']['tiles'][hx.key(target['local']['pos'])].get('cover', 0) * w['rules']['combat']['cover_bonus']
@@ -468,10 +566,25 @@ def handle(w, p, intent, raw, engine):
             scene.face(p,t['local_pos']);scene.pose(s, p, 'attack',animate=False)
             animations.strike(s,p['id'],p['local']['pos'],'unit:threat',t['local_pos'],damage if ok else 0,ranged)
             t['pose_serial'] = t.get('pose_serial', 0) + 1
+            if ranged and ok:
+                rock = cover_rock(s, t['local_pos'])
+                if rock:
+                    torn = materials.breach(w, c, rock, engine)
+                    out += ' The shot breaks the adjacent stone into walkable rubble.' if torn else ' The shot cracks the adjacent stone cover.'
             if not t['health']:
                 close(w, c, 'disabled', engine, p)
                 out += ' The construct is disabled and the encounter cache is closed.'
             log(w, c, p['name'] + ': ' + out)
+        elif op == 'overwatch':
+            engine.require('black.dot' in p['credentials'] and 'crystallin' in p['loadout'], 'Overwatch requires active registered crystallin equipment.')
+            engine.require(p['inventory']['scrap'] >= 1, 'Overwatch reserves one scrap charge.')
+            engine.require(materials.operable(p, 'crystallin'), 'Repair or replace the worn crystallin before watching.')
+            spend(w, c, p, rules['ranged_ap'], engine)
+            p['inventory']['scrap'] -= 1
+            p['local_overwatch'] = True
+            enc.setdefault('overwatch', {})[p['id']] = True
+            scene.pose(s, p, 'guard')
+            out = 'You reserve one scrap and watch the visible approach; the shot resolves when the construct begins its turn.'
         elif op == 'guard':
             spend(w, c, p, rules['guard_ap'], engine)
             ok, mechanics = engine.check(w, p, 'body', 10, 'fieldcraft', dict(action='guard'))

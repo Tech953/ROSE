@@ -64,7 +64,7 @@ async function main(){
   assert.match(get('launcher-engine').textContent,/23 VARIABLES/);
   get('char-appearance').value='A repaired coat with rose seams';get('char-voice').value='Quiet, exact sentences';get('char-goal').value='Leave dependable public works';
   get('rule-generation-hostility').value=100;ids.name.value='Rose Explorer';ids.seed.value='ui-rose';await ids['join-form'].requestSubmit();
-  assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);
+  assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);assert.ok(Object.values(read().scene.tiles).some(t=>!t.explored),'Distant hexes start unexplored');
   assert.equal(ids['companion-candidates'].children.length,2);assert.ok(ids['character-sheet'].children.some(n=>n.textContent.includes('rose seams')));
   await ids.start.click();assert.equal(ids.start.hidden,true);
   const mine=read().scene.units.find(u=>u.mine).pos;assert.equal(read().scene.tiles[mine.join(',')].sight,true,'Your own hex is visible');

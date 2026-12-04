@@ -6,6 +6,8 @@ import visuals
 import materials
 import animations
 
+_SIGHT_CACHE = {}
+
 PALETTES = {
     'WN_TOWER': {'ground': '#26332e', 'edge': '#52604f', 'accent': '#a4c892', 'material': 'darkwood'},
     'CITY_CLOUD_S': {'ground': '#2b3642', 'edge': '#536979', 'accent': '#acd9db', 'material': 'metal'},
@@ -51,8 +53,10 @@ def ensure(w, c, engine):
         if tile['prefab']=='rock':materials.ensure(tile,'stone',w['tick'],2)
         if tile['passable']:
             tile['cover'] = min(2, sum(not tiles[hx.key(p)]['passable'] for p in hx.neighbors(tile['pos']) if hx.key(p) in tiles))
+    explored = sorted(hx.key(pos) for pos in hx.disk(3) if hx.key(pos) in tiles)
     c['scene'] = dict(id=engine.key(c['x'], c['y']), schema=1, radius=radius, tiles=tiles,
-                      palette=PALETTES[c['region']].copy(), encounter=None, events=[], serial=0)
+                      palette=PALETTES[c['region']].copy(), encounter=None, events=[], serial=0,
+                      explored=explored)
     return c['scene']
 
 
@@ -84,6 +88,15 @@ def sync(w, c, engine):
         free = next(t['pos'] for t in ordered_tiles if hx.key(t['pos']) not in used)
         subject['local'] = dict(sector=s['id'], pos=free[:], pose='idle', serial=0)
         used.add(hx.key(free))
+    memory = set(s.setdefault('explored', []))
+    for subject in subjects:
+        if subject.get('local', {}).get('sector') == s['id']:
+            here = subject['local']['pos']
+            for offset in hx.disk(3):
+                pos = [here[0] + offset[0], here[1] + offset[1]]
+                if hx.key(pos) in s['tiles']:
+                    memory.add(hx.key(pos))
+    s['explored'] = sorted(memory)
     threat = c.get('threat')
     if threat and 'local_pos' not in threat:
         free = [t['pos'] for t in ordered_tiles if hx.distance(t['pos']) >= s['radius'] - 2 and hx.key(t['pos']) not in used]
@@ -172,11 +185,27 @@ def public(w, p, engine):
         original=next((n for n in c['lifecycle']['projects'] if n['id']==project['id']),None)
         project['surface_view']=engine.weathering.public_object(original) if original else None
     sight_rise = w['rules']['combat']['sight_rise']
+    seen = set(s.get('explored', []))
+    signature = (tuple(p['local']['pos']), sight_rise,
+                 tuple((key, tile.get('opaque', False), tile.get('elevation', 0))
+                       for key, tile in sorted(s['tiles'].items())))
+    cache_key = (w['seed'], c['x'], c['y'], p['id'], signature)
+    sight = _SIGHT_CACHE.get(cache_key)
+    if sight is None:
+        sight = {}
+        for key, tile in s['tiles'].items():
+            blocker = hx.sight_blocker(s['tiles'], p['local']['pos'], tile['pos'], sight_rise)
+            sight[key] = (blocker is None,
+                          {k: blocker.get(k) for k in ('pos', 'prefab', 'opaque')} if blocker else None)
+        _SIGHT_CACHE[cache_key] = sight
+        while len(_SIGHT_CACHE) > 256:
+            _SIGHT_CACHE.pop(next(iter(_SIGHT_CACHE)))
     for tile in result['tiles'].values():
-        blocker = hx.sight_blocker(s['tiles'], p['local']['pos'], tile['pos'], sight_rise)
-        tile['sight'] = blocker is None
+        visible, blocker = sight[hx.key(tile['pos'])]
+        tile['sight'] = visible
         if blocker:
-            tile['sight_blocker'] = {k: blocker.get(k) for k in ('pos', 'prefab', 'opaque')}
+            tile['sight_blocker'] = blocker
+        tile['explored'] = hx.key(tile['pos']) in seen
         if tile['prefab']=='rock':
             tile['visual']={'model':'rock_'+c['region'], 'tone':tile['variant']%3}
             tile['surface_view']=engine.weathering.public_object(c['scene']['tiles'][hx.key(tile['pos'])])

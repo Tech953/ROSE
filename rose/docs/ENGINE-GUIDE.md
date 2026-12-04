@@ -29,7 +29,7 @@ The original Fallout manual, printed page 5–3, Table 5-1, lists walking at one
 
 ## Framework variables
 
-`rules.json` supports partial overrides with these exact keys. The game editor exposes all twenty-two variables. Integer bounds are inclusive.
+`rules.json` supports partial overrides with these exact keys. The game editor exposes all twenty-three variables. Integer bounds are inclusive.
 
 | Group | Variable | Default | Bounds | Implemented effect |
 |---|---|---:|---|---|
@@ -57,6 +57,7 @@ Line of sight follows the axial line between two points and measures each hex ag
 | combat | cover_bonus | 1 | 0–2 | Multiplier on a hex's cover value (0–2) when it defends a guarded stance or penalises a ranged attack. |
 | combat | high_ground | 1 | 0–2 | Bonus per elevation step an attacker stands above its target; attacking downhill gains nothing. |
 | combat | sight_rise | 2 | 1–3 | Elevation steps between a hex and the sight line at which walkable ground blocks sight above it, and at which opaque terrain below it stops blocking. |
+| combat | facing_bonus | 1 | 0–2 | Bonus when an attack comes from a defender's flank; doubled from directly behind. Six-way facing is saved for every unit. |
 
 The fixed combat-care action costs three AP and one medkit. Maximum range is one hex for melee, six for crystallin, and four for parley. These constants and action handlers are explicit extension points in `tactical.py`.
 
@@ -140,6 +141,14 @@ The shared ecological clock holds while any encounter is active. Ordinary action
 
 The shared D20 resolver remains `attribute + training/equipment + experience − conditions + fatigue + reputation + context + trust + attitude + nearby companion support`. Natural 1 fails; natural 20 succeeds. The UI exposes the component record. All accepted game interactions produce checks; rejected prerequisites, unsupported input and session administration do not create a game turn.
 
+`scene.action_preview` forecasts both attack options without rolling: distance, AP, scrap, target defense, the resolver's actual bonus, hit chance, expected damage and the first blocking hex. It reuses the same modifier calculation as the committed check, so the preview cannot disagree with the roll. `scene.combat.receipts` keeps one structured line per committed action with the D20 result and every modifier, and the field prints the latest as **WHY**.
+
+Facing is now tactical rather than only animated. A defender's saved six-way heading is compared with the direction of the attacker: flank attacks add `combat.facing_bonus` once, rear attacks add it twice, and allies and constructs follow the same rule. The unit readout names the heading.
+
+Overwatch reserves a crystallin charge and the ranged AP cost, then resolves one shot when the construct begins its turn inside a visible six-hex line. The stance clears on the owner's next turn if it never fires. Wounded constructs below 15 health may give up their approach for one adjacent hex with better cover or a broken line of sight. A crystallin shot that lands can also crack an adjacent stone prop; sustained fire eventually breaks it into walkable rubble and removes the cover it granted.
+
+Exploration memory keeps hexes surveyed within three hexes of any local unit. Distant hexes are dimmed and marked **UNEXPLORED** until the party walks closer; they remain selectable so a route can still be chosen. The SIGHT OVERLAY button shades unseen hexes and tints cover and high ground, with the hover text naming the same information for keyboard and low-colour use. The turn strip reports the round, every participant's health and AP, and the construct's current intent. Experience now has a sink: `train <skill>` spends 3 XP to raise a proficiency by one, to its recorded maximum of 3.
+
 `scene.action_availability` supplies read-only allowed/reason records for tactical controls, including host turn advancement. It reports current prerequisites without rolling dice or spending AP. Every action handler repeats its authoritative checks at submission. `scene.interaction_options` binds actual targets to Look/Use/Item/Skill intents, training, base difficulty, costs and blocked reasons. These catalogues do not roll or spend. Field-specific intents use the object menu and bounded text parser; the optional model interpreter keeps its previous reviewed action set. A permitted attempt can still fail its skill check or become stale before reaching the host.
 
 ## Art and future scene content
@@ -168,7 +177,7 @@ Persistent ecological succession and physical construction live in `lifecycle.py
 
 Regional baked material/light recipes live in `tools/spectrum_models.py` and `static/lighting-signatures.json`. `static/lighting.js` adds optional bounded local spill with fixture/service/blocker checks. Source art is editable Blender; the game plays indexed sprites without runtime 3D or authoring dependencies.
 
-These new system bounds are implementation constants and records, not extra generation fields in the existing twenty-two-variable UI. Blueprint regeneration reproduces an initial seed/rules layout rather than replaying constructed nodes, owned plants, particle history or characters. The original Aurora server was not modified; its developer guide and bundle inventory are reference inputs only.
+These new system bounds are implementation constants and records, not extra generation fields in the existing twenty-three-variable UI. Blueprint regeneration reproduces an initial seed/rules layout rather than replaying constructed nodes, owned plants, particle history or characters. The original Aurora server was not modified; its developer guide and bundle inventory are reference inputs only.
 
 ## Powered optical framework
 

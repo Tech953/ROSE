@@ -3,10 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 function find(node,predicate){if(predicate(node))return node;for(const child of node.children||[]){const hit=find(child,predicate);if(hit)return hit;}return null;}
 async function creationReady(rig){
  for(let i=0;i<1000;i++){
-  if(rig.context.RoseCreator.ready&&rig.ids['engine-fields'].querySelectorAll('input').length===19)return;
+  if(rig.context.RoseCreator.ready&&rig.ids['engine-fields'].querySelectorAll('input').length===23)return;
   await new Promise(resolve=>setTimeout(resolve,10));
  }
- assert.fail('Character creation and all 19 generation controls must finish loading: '+rig.ids.error.textContent);
+ assert.fail('Character creation and all 23 engine controls must finish loading: '+rig.ids.error.textContent);
 }
 module.exports=async({base,tmp,setupInterface,canvasModule,root})=>{
  const build=setupInterface(base,tmp),br=()=>vm.runInContext('state',build.context);

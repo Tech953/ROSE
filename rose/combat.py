@@ -15,6 +15,21 @@ def ensure(c,w,engine):
             lore='A generated Rose maintenance construct whose local routine no longer recognizes ordinary route traffic.',resolved=False)
     return c['threat']
 
+def roam(w, c, engine, chance):
+    """A resting camp can draw a new construct even where one already stood resolved."""
+    if c.get('threat') and not c['threat'].get('resolved'):
+        return None
+    g = engine.rng(w['seed'], 'roam', c['x'], c['y'], w['tick'])
+    if g.randrange(100) >= max(0, min(100, chance)):
+        return None
+    c['threat'] = dict(id='threat', name=g.choice(['roving salvage drone', 'roving route warden', 'drawn reclamation construct']),
+                       health=g.randint(24, 34), defense=12, attack=11, damage=7, state='watchful',
+                       intent='drawn by the resting camp and its stored supplies',
+                       lore='A generated Rose maintenance construct that followed the expedition instead of holding a cache.',
+                       resolved=False)
+    return c['threat']
+
+
 def public(c):
     return copy.deepcopy(c.get('threat'))
 

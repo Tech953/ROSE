@@ -1,3 +1,11 @@
+# Field legibility and tactical reactions — validation (4 December 2026)
+
+The tactical layer now exposes a read-only attack forecast, a sight/cover overlay, saved facing with a bounded flank/rear rule, overwatch, breakable stone cover, cover-seeking wounded constructs, local exploration memory, XP training, resting rovers and a memoised sight read. The field also shows the round, health, AP and threat intent, and the latest committed action's roll as **WHY**.
+
+`python3 -m unittest discover -s tests` passes **487 tests in 35.747 seconds**. New cases cover: preview bonus, chance and damage matching the committed resolver; cover lowering the preview; a named blocker with an unavailable reason; receipt text; flank, rear and disabled facing; the bounds and defaults of `facing_bonus` across every starter project; overwatch spending its charge and resolving on the construct turn; a shot breaking adjacent cover into rubble; a wounded construct stepping into cover; exploration memory revealing the next ring; `train` spending 3 XP and refusing an insufficient or capped purchase; the sight cache reusing one entry and invalidating on terrain change; and a resting camp drawing one roving construct. `node tests/ui-smoke.cjs` (the complete six-flow interface regression) exits 0 with 23 engine fields, the sight overlay toggle, turn-strip health/AP text, threat intent, attack preview text and a **WHY** receipt after Guard.
+
+The overlay, preview, turn strip and receipt were checked through the modelled DOM and the actual canvas renderer, not a full browser layout; narrow-screen wrapping and colour perception remain unverified. The sight cache is tested behaviourally, not benchmarked. Overwatch was exercised through the host resolver and the field controls are read from the same availability records, not clicked in a live browser session.
+
 # Naming the hiding hex — validation (4 December 2026)
 
 `hexgrid.sight_blocker()` now returns the first hex on the sight line that hides the goal, and `visible()` is its `None` check, so the host stamps each blocked tile with a `sight_blocker` record (position, prefab, opaque) alongside `sight`. The readout appends `LINE OF SIGHT BLOCKED BY <TERRAIN> [hex]`, labelling a rock, an opaque structure by its prefab, or walkable high ground as `HIGH GROUND`.
