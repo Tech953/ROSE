@@ -171,7 +171,9 @@ def public(w, p, engine):
     for project in result['lifecycle']['projects']:
         original=next((n for n in c['lifecycle']['projects'] if n['id']==project['id']),None)
         project['surface_view']=engine.weathering.public_object(original) if original else None
+    sight_rise = w['rules']['combat']['sight_rise']
     for tile in result['tiles'].values():
+        tile['sight'] = hx.visible(s['tiles'], p['local']['pos'], tile['pos'], sight_rise)
         if tile['prefab']=='rock':
             tile['visual']={'model':'rock_'+c['region'], 'tone':tile['variant']%3}
             tile['surface_view']=engine.weathering.public_object(c['scene']['tiles'][hx.key(tile['pos'])])

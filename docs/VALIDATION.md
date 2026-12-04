@@ -1,3 +1,11 @@
+# Sight in the hex readout — validation (4 December 2026)
+
+Each local scene tile now carries a `sight` result computed by the host with the world's own `combat.sight_rise`, and the hex readout appends `LINE OF SIGHT CLEAR` or `LINE OF SIGHT BLOCKED`.
+
+`python3 -m unittest discover -s tests` passes **475 tests in 38.306 seconds**. The new engine case raises a ridge two steps above the line between the player and a construct, checks the snapshot reports the player's hex visible and the far hex blocked, then raises `sight_rise` to 3 and sees the same hex become visible. `node tests/ui-smoke.cjs --core` exits 0 and checks the readout: the player's own hex is clear and the first blocked hex in the field reads as blocked when selected.
+
+The readout was checked through the modeled DOM and the canvas flow, not a full browser layout; how the longer line wraps on a narrow field panel is untested.
+
 # Sight rise as a rule — validation (4 December 2026)
 
 The line-of-sight threshold that was hard-coded as `hexgrid.SIGHT_RISE` now lives in the engine as `combat.sight_rise` (1–3, default 2), and all four call sites (encounter interruption, action availability, shot resolution and parley) pass it from the world's rules. `hexgrid.visible()` keeps the same default so standalone geometry calls behave as before.

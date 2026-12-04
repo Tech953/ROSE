@@ -392,6 +392,20 @@ class TacticalTests(RoseTest):
         self.act('shoot', '')
         self.assertEqual(self.p['inventory']['scrap'], scrap - 1)
 
+    def test_hex_readout_reports_sight_under_the_world_rule(self):
+        self.battle(pos=(3, 0))
+        start, goal = self.p['local']['pos'], self.c['threat']['local_pos']
+        route = hx.line(start, goal)[1:-1]
+        for pos in [start, goal] + route:
+            self.c['scene']['tiles'][hx.key(pos)].update(passable=True, opaque=False, elevation=0)
+        self.c['scene']['tiles'][hx.key(route[-1])]['elevation'] = 2
+        report = world.snapshot(self.w, self.p)['scene']['tiles']
+        self.assertTrue(report[hx.key(start)]['sight'], 'Your own hex is always visible')
+        self.assertFalse(report[hx.key(goal)]['sight'], 'The ridge hides the far hex')
+        self.w['rules']['combat']['sight_rise'] = 3
+        report = world.snapshot(self.w, self.p)['scene']['tiles']
+        self.assertTrue(report[hx.key(goal)]['sight'], 'Raising the rule clears the same ridge')
+
     def test_registered_shot_spends_one_charge_and_records_cover(self):
         enc = self.battle(pos=(2, 0))
         self.p['credentials'] = ['black.dot']

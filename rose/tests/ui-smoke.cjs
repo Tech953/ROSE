@@ -66,6 +66,10 @@ async function main(){
   assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);
   assert.equal(ids['companion-candidates'].children.length,2);assert.ok(ids['character-sheet'].children.some(n=>n.textContent.includes('rose seams')));
   await ids.start.click();assert.equal(ids.start.hidden,true);
+  const mine=read().scene.units.find(u=>u.mine).pos;assert.equal(read().scene.tiles[mine.join(',')].sight,true,'Your own hex is visible');
+  context.RoseField.select({type:'hex',pos:mine});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT CLEAR/);
+  const hidden=Object.values(read().scene.tiles).find(t=>!t.sight);assert.ok(hidden,'The field reports hexes its ridges hide');
+  context.RoseField.select({type:'hex',pos:hidden.pos});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT BLOCKED/);
   if(canvasModule){let timer;try{await Promise.race([context.RosePrefabs.ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Indexed sprite bank did not finish loading')),15000);})]);}finally{clearTimeout(timer);}}
   if(canvasModule){assert.equal(context.RosePrefabs.style,'rendered','Fresh clients use the baked 3D style');assert.equal(context.RosePrefabs.loaded,144,'All prepared body, environment and monolith entries decoded');}
   require('./ui-visuals.cjs')({context,ids,read,canvasModule,root});
