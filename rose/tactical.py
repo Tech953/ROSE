@@ -106,6 +106,47 @@ def high_ground(w, s, source, target):
     return max(0, rise) * rules['high_ground']
 
 
+def preview(w, c, p, op, engine):
+    """A read-only forecast for one attack, using the same modifiers the resolver will use."""
+    s, t, rules = c['scene'], c.get('threat'), w['rules']['combat']
+    ranged = op == 'shoot'
+    result = dict(action=op, target='threat', allowed=False, reason='', distance=None,
+                  ap=rules['ranged_ap'] if ranged else rules['melee_ap'], chance=0, dc=None,
+                  bonus=0, need=None, cover=0, high=0, damage=0, scrap=1 if ranged else 0, blocker=None)
+    if not t or t['resolved'] or t['health'] <= 0:
+        result['reason'] = 'No unresolved hostile construct is present.'
+        return result
+    result['distance'] = hx.distance(p['local']['pos'], t['local_pos'])
+    result['blocker'] = hx.sight_blocker(s['tiles'], p['local']['pos'], t['local_pos'], rules['sight_rise'])
+    if result['blocker']:
+        result['blocker'] = {k: result['blocker'].get(k) for k in ('pos', 'prefab', 'opaque')}
+    cover = s['tiles'][hx.key(t['local_pos'])].get('cover', 0) * rules['cover_bonus'] if ranged else 0
+    high = high_ground(w, s, p['local']['pos'], t['local_pos'])
+    result['cover'], result['high'] = cover, high
+    context = dict(action=op, modifier=high - cover, reasons=[f'high ground +{high}'] if high else [])
+    if cover:
+        context['reason'] = f'target hex cover −{cover}'
+    f = engine.checks.forecast(w, p, 'body', t['defense'], 'ballistics' if ranged else 'transversal', engine, context)
+    threshold = min(20, max(2, t['defense'] - f['bonus']))
+    condition = p.get('gear', {}).get('crystallin' if ranged else 'field_staff', {}).get('condition', 100)
+    factor = 1. if condition >= 60 else .8 if condition >= 30 else .55
+    result.update(dc=t['defense'], bonus=f['bonus'], need=max(1, t['defense'] - f['bonus']),
+                  chance=(21 - threshold) * 5, damage=int(((9 if ranged else 6) + p['character']['attributes']['body']) * factor),
+                  reasons=f['reasons'])
+    allowed = availability(w, c, p, engine)[op]
+    result['allowed'], result['reason'] = allowed['allowed'], allowed['reason']
+    return result
+
+
+def receipt(w, c, actor, action, outcome, roll=''):
+    """One structured line explaining a committed action, retained with the encounter."""
+    enc = c.get('scene', {}).get('encounter')
+    if not enc:
+        return
+    enc.setdefault('receipts', []).append(dict(tick=w['tick'], actor=actor, action=action, outcome=outcome, roll=roll))
+    enc['receipts'] = enc['receipts'][-40:]
+
+
 def close(w, c, outcome, engine, beneficiary=None):
     enc = c['scene']['encounter']
     if not enc or not enc['active']:
@@ -247,6 +288,7 @@ def companion_turn(w, c, ally, engine):
             log(w, c, ally['name'] + ' cannot find an opening. ' + roll)
         scene.face(ally,t['local_pos']);scene.pose(c['scene'],ally,'attack',animate=False)
         animations.strike(c['scene'],ally['id'],ally['local']['pos'],'unit:threat',t['local_pos'],damage if ok else 0)
+        receipt(w, c, ally['name'], 'attack', f"{damage} construct damage" if ok else 'no opening', roll)
         if not t['health']:
             owner = next((p for p in w['players'] if p['id'] == ally['owner']), None)
             close(w, c, 'disabled', engine, owner)
@@ -287,6 +329,7 @@ def enemy_turn(w, c, engine):
         animations.strike(c['scene'],'threat',t['local_pos'],'unit:'+target['id'],target['local']['pos'],damage,reactions=reactions)
         scene.pose(c['scene'], target, 'hit' if damage else 'guard',animate=not damage)
         log(w, c, t['name'] + ' costs ' + target['name'] + ' ' + str(damage) + ' health. ' + roll)
+        receipt(w, c, t['name'], 'attack', f"{damage} health to {target['name']}", roll)
         if not target['health']:
             if target['id'] in enc['humans']:
                 enc['withdrawn'].append(target['id'])
@@ -447,4 +490,5 @@ def handle(w, p, intent, raw, engine):
                 out = 'The withdrawal does not open; AP is spent.'
         else:
             raise ValueError('Unsupported tactical action.')
+    receipt(w, c, p['name'], op, out, mechanics)
     return dict(text=out, mechanics=mechanics, intent=intent, time_spent=timing)

@@ -96,7 +96,11 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
   get('end-turn').hidden=!enc?.active;get('engage').hidden=!!enc?.active;
   for(const[id,action]of [['engage','engage'],['end-turn','end_turn'],['combat-care','combat_care']])RoseUI.rule(get(id),f.action_availability[action].reason);
   get('field-combat-hint').textContent=enc?.active?['attack','shoot','parley','flee','combat_care'].filter(a=>f.action_availability[a].reason).map(a=>`${{attack:'Strike',shoot:'Shot',parley:'Parley',flee:'Disengage',combat_care:'Care'}[a]}: ${f.action_availability[a].reason}`).join('\n'):f.action_availability.engage.reason;
+  const previews=f.action_preview||{},previewLine=['attack','shoot'].map(action=>{const pv=previews[action];if(!pv||pv.dc==null)return '';const label=action==='attack'?'STRIKE':'SHOT';return label+' '+pv.distance+' HEX · '+pv.ap+' AP'+(pv.scrap?' + '+pv.scrap+' SCRAP':'')+' · '+pv.chance+'% · needs D20 '+pv.need+' vs '+pv.dc+(pv.cover?' · cover −'+pv.cover:'')+(pv.high?' · high ground +'+pv.high:'')+(pv.blocker?' · '+blockerLabel(pv.blocker)+' ['+pv.blocker.pos+']':'')+' · '+pv.damage+' damage'+(pv.allowed?'':' · '+pv.reason);}).filter(Boolean);
+  get('field-preview').textContent=previewLine.join('\n');get('field-preview').hidden=!previewLine.length;
   get('field-events').textContent=(enc?.log||f.events.map(e=>e.text)).slice(-4).join('\n');
+  const lastReceipt=enc?.receipts?.at(-1);
+  get('field-receipt').textContent=lastReceipt?'WHY / '+lastReceipt.actor+' '+lastReceipt.action.toUpperCase()+': '+(lastReceipt.roll||lastReceipt.outcome):'';
   RoseUI.options(get('field-destination'),Object.values(f.tiles).filter(t=>t.passable).sort((a,b)=>distance(a.pos)-distance(b.pos)).map(t=>[`[${t.pos}] · ${t.prefab} · cover ${t.cover} · elevation ${t.elevation??0}`,key(t.pos)]));
   const infrastructure=f.infrastructure;
   get('network-summary').textContent=`${infrastructure.nodes.length} STRUCTURES · ${infrastructure.population} RESIDENT DEMAND\nPOWER ${infrastructure.stores.power}/${infrastructure.cap} · WATER ${infrastructure.stores.water} · FOOD ${infrastructure.stores.food} · SCRAP ${infrastructure.stores.scrap}\nLast cycle ${infrastructure.last_cycle<0?'pending':infrastructure.last_cycle} · unmet water ${infrastructure.metrics.unmet_water}, food ${infrastructure.metrics.unmet_food}`;

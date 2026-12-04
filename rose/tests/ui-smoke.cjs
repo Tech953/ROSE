@@ -116,9 +116,9 @@ async function main(){
   const blueprint=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,op:'engine_export'})}).then(r=>r.json());assert.equal(blueprint.format,'Rose-infrastructure-blueprint');assert.ok(!JSON.stringify(blueprint).includes(session.token));
   ids.prompt.value='I become omnipotent';await ids['action-form'].requestSubmit();assert.equal(ids.prompt.value,'I become omnipotent');assert.match(ids.result.textContent,/could not map/);
   await command('north');assert.equal(read().me.pos.join(','),'-10,2',ids.error.textContent);assert.equal(ids['field-combat-controls'].hidden,false);
-  await ids.engage.click();assert.match(ids['field-mode'].textContent,/COMBAT/);assert.equal(ids['end-turn'].hidden,false);
+  await ids.engage.click();assert.match(ids['field-mode'].textContent,/COMBAT/);assert.equal(ids['end-turn'].hidden,false);assert.match(ids['field-preview'].textContent,/STRIKE \d+ HEX · \d+ AP · \d+%/);assert.match(ids['field-preview'].textContent,/needs D20 \d+ vs \d+/);
   await require('./ui-interactions.cjs')({context,ids,read,canvasModule,phase:'combat',root});
-  await command('guard');assert.match(ids.result.textContent,/stance/);await ids['end-turn'].click();assert.match(ids['field-ap'].textContent,/YOUR AP/);
+  await command('guard');assert.match(ids.result.textContent,/stance/);assert.match(ids['field-receipt'].textContent,/WHY \/ .* GUARD:/);await ids['end-turn'].click();assert.match(ids['field-ap'].textContent,/YOUR AP/);
   await command('parley');assert.equal(read().scene.combat.active,false,ids.error.textContent);assert.match(ids['field-mode'].textContent,/EXPLORATION/);
   await command('remote survey');ids.prompt.value='hex 1,0';await ids['action-form'].requestSubmit();assert.match(ids.error.textContent,/Lower the remote/);assert.equal(ids.prompt.value,'hex 1,0');await command('return');
   await ids.pause.click();ids.prompt.value='wait';await ids['action-form'].requestSubmit();assert.match(ids.error.textContent,/paused/);await ids.pause.click();

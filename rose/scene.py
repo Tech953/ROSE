@@ -183,6 +183,7 @@ def public(w, p, engine):
     result['combat'] = copy.deepcopy(s.get('encounter'))
     result['ap_rules'] = w['rules']['combat'].copy()
     result['action_availability'] = engine.tactical.availability(w, c, p, engine)
+    result['action_preview'] = {op: engine.tactical.preview(w, c, p, op, engine) for op in ('attack', 'shoot')}
     result['interaction_options'] = engine.interactions.public(w, c, p, units, engine)
     result['reachable'] = []
     encounter = s.get('encounter')

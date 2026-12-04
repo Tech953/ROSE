@@ -555,6 +555,44 @@ class TacticalTests(RoseTest):
         self.assertEqual(self.p['local']['pos'], [3, 0])
 
 
+class ActionPreview(RoseTest):
+    def test_preview_matches_the_resolver_it_forecasts(self):
+        self.battle()
+        preview = world.snapshot(self.w, self.p)['scene']['action_preview']['attack']
+        self.assertTrue(preview['allowed'])
+        self.assertEqual(preview['distance'], 1)
+        self.act('attack', '')
+        record = self.p['last_check']
+        self.assertEqual(preview['bonus'], record['bonus'])
+        self.assertEqual(preview['dc'], record['dc'])
+        self.assertEqual(preview['chance'], (21 - min(20, max(2, record['dc'] - record['bonus']))) * 5)
+        self.assertEqual(preview['damage'], 6 + self.p['character']['attributes']['body'])
+
+    def test_preview_reports_cover_and_blockers_before_commit(self):
+        self.p['credentials'] = ['black.dot']
+        self.p['loadout'] = ['crystallin']
+        self.battle(pos=(3, 0))
+        tile = self.c['scene']['tiles']['3,0']
+        tile['cover'] = 0
+        open_shot = world.snapshot(self.w, self.p)['scene']['action_preview']['shoot']
+        tile['cover'] = 2
+        covered = world.snapshot(self.w, self.p)['scene']['action_preview']['shoot']
+        self.assertEqual(covered['cover'], 2 * self.w['rules']['combat']['cover_bonus'])
+        self.assertLess(covered['chance'], open_shot['chance'])
+        self.c['scene']['tiles']['1,0'].update(passable=False, opaque=True, elevation=0)
+        blocked = world.snapshot(self.w, self.p)['scene']['action_preview']['shoot']
+        self.assertFalse(blocked['allowed'])
+        self.assertEqual(blocked['blocker']['pos'], [1, 0])
+        self.assertIn('line of sight', blocked['reason'])
+
+    def test_receipt_records_the_roll_that_settled_an_action(self):
+        enc = self.battle()
+        self.act('attack', '')
+        receipt = enc['receipts'][-1]
+        self.assertEqual((receipt['actor'], receipt['action']), ('Beck', 'attack'))
+        self.assertIn('D20', receipt['roll'])
+        self.assertIn('Transversal', receipt['roll'])
+
 class LineOfSight(RoseTest):
     def flatten(self, start, goal):
         tiles = self.c['scene']['tiles']

@@ -28,7 +28,8 @@ def standing(w, subject, faction, amount):
     rep = subject.setdefault('personal_reputation',{})
     rep[faction] = max(-20,min(20,rep.get(faction,0)+amount))
 
-def resolve(w, subject, stat, dc, skill, engine, context=None):
+def forecast(w, subject, stat, dc, skill, engine, context=None):
+    """Every modifier the resolver will use, without rolling or recording."""
     context = context or {}
     stat = {'craft':'tech','voice':'rapport'}.get(stat,stat)
     action = context.get('action',subject.get('_intent',{}).get('action','inspect'))
@@ -74,20 +75,28 @@ def resolve(w, subject, stat, dc, skill, engine, context=None):
     helpers = helpers[:2]
     fatigue = -2 if subject.get('energy',100)<25 else 0
     bonus = parts['total']+reputation+situation+trust+attitude+len(helpers)+fatigue
+    return dict(action=action,stat=stat,skill=skill,dc=dc,cell=c,npc=npc,faction=faction,parts=parts,
+                reputation=reputation,situation=situation,reasons=reasons,trust=trust,attitude=attitude,
+                helpers=helpers,fatigue=fatigue,bonus=bonus)
+
+
+def resolve(w, subject, stat, dc, skill, engine, context=None):
+    f = forecast(w, subject, stat, dc, skill, engine, context)
     die = engine.secrets.randbelow(20)+1
+    bonus = f['bonus']
     success = die==20 or (die!=1 and die+bonus>=dc)
     grade = 'strong' if success and (die==20 or die+bonus-dc>=5) else 'success' if success else 'setback'
-    record = dict(tick=w['tick'],action=action,skill=skill,stat=stat,die=die,dc=dc,total=die+bonus,bonus=bonus,
-                  success=success,grade=grade,faction=faction,reputation=reputation,context=situation,
-                  reasons=reasons,trust=trust,attitude=attitude,support=len(helpers),helpers=helpers,
-                  attribute=parts['attribute'],training=parts['training'],equipment=parts['equipment'],
-                  experience=parts['experience'],conditions=parts['conditions'],fatigue=fatigue)
+    record = dict(tick=w['tick'],action=f['action'],skill=skill,stat=f['stat'],die=die,dc=dc,total=die+bonus,bonus=bonus,
+                  success=success,grade=grade,faction=f['faction'],reputation=f['reputation'],context=f['situation'],
+                  reasons=f['reasons'],trust=f['trust'],attitude=f['attitude'],support=len(f['helpers']),helpers=f['helpers'],
+                  attribute=f['parts']['attribute'],training=f['parts']['training'],equipment=f['parts']['equipment'],
+                  experience=f['parts']['experience'],conditions=f['parts']['conditions'],fatigue=f['fatigue'])
     subject['last_check']=record
     subject.setdefault('check_log',[]).append(copy.deepcopy(record));subject['check_log']=subject['check_log'][-60:]
     subject.setdefault('_checks',[]).append(record)
-    mechanics = (f"D20 {die} + {bonus} {stat} vs {dc}: {grade}. {characters.SKILLS[skill]['label']}. "
-                 f"Attribute {parts['attribute']}, training {parts['training']}, equipment {parts['equipment']}, "
-                 f"experience {parts['experience']}, conditions −{parts['conditions']}, fatigue {fatigue}; "
-                 f"reputation {reputation:+} [{faction}], context {situation:+} ({', '.join(reasons) or 'ordinary conditions'}), "
-                 f"trust {trust:+}, attitude {attitude:+}, companion support +{len(helpers)}.")
+    mechanics = (f"D20 {die} + {bonus} {f['stat']} vs {dc}: {grade}. {characters.SKILLS[skill]['label']}. "
+                 f"Attribute {f['parts']['attribute']}, training {f['parts']['training']}, equipment {f['parts']['equipment']}, "
+                 f"experience {f['parts']['experience']}, conditions −{f['parts']['conditions']}, fatigue {f['fatigue']}; "
+                 f"reputation {f['reputation']:+} [{f['faction']}], context {f['situation']:+} ({', '.join(f['reasons']) or 'ordinary conditions'}), "
+                 f"trust {f['trust']:+}, attitude {f['attitude']:+}, companion support +{len(f['helpers'])}.")
     return success, mechanics
