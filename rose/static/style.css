@@ -22,3 +22,25 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 
 /* Deliberate full-resolution source previews in the reference archive only. */
 .lore-archive{max-width:1080px}.lore-archive h1{font-size:clamp(32px,5vw,54px);letter-spacing:-1px}.lore-archive h2{margin-top:36px}.lore-archive a{color:var(--second);overflow-wrap:anywhere}.lore-archive ul{padding-left:24px}.lore-archive small{color:var(--muted)}.lore-reference-image{display:block;width:100%;height:auto;margin-top:20px}
+
+/* Project creation templates share the CRU enclosure language. */
+.project-templates{margin:16px 0 22px;padding:14px;border:1px solid var(--edge);background:rgba(0,0,0,.18)}
+.project-templates .field-top{padding:0 0 10px}.project-templates h2{font-size:10px;letter-spacing:1px;margin:0;color:var(--accent)}
+.project-templates .field-top span{font-size:9px;color:var(--muted);text-align:right}
+.project-templates .quick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.project-templates button{font-size:10px;padding:8px 10px}
+.project-templates label{font-size:10px;margin:0 0 12px;line-height:1.5}.project-templates select,.project-templates input{padding:8px;font-size:11px}
+.project-templates p{font-size:10px;margin:0 0 10px}#project-message{color:var(--accent);min-height:1.5em;margin-top:8px}
+
+/* Engine launcher: the initial new/saved project screen. */
+.launcher-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin:34px 0 24px}
+.launcher-card{display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--edge);background:linear-gradient(160deg,var(--panel),#0e1613)}
+.launcher-card h2{margin:0;font-size:clamp(22px,2.6vw,32px);font-weight:400;letter-spacing:-.5px;color:var(--accent)}
+.launcher-card p{margin:0;font-size:13px;color:var(--muted)}
+.launcher-card button{margin-top:auto;width:auto;align-self:flex-start;padding:12px 22px}
+.launcher-card #resume{margin-top:0}
+#launcher-engine{margin:0;padding-top:16px;border-top:1px solid var(--edge);font-size:10px;letter-spacing:1px}
+#entry-mode{margin:8px 0 20px}
+#entry-back{margin-top:16px;width:auto}
+.saved-drafts{margin:0 0 16px;padding-top:14px;border-top:1px solid var(--edge)}
+.saved-drafts .quick{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:760px){.launcher-grid{grid-template-columns:1fr}}

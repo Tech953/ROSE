@@ -62,7 +62,13 @@ def request(d):
     if op=='create':
         world.require(DB.execute('SELECT COUNT(*) FROM worlds').fetchone()[0]<100,'Host limit reached: 100 saved worlds.')
         seed=d.get('seed','');world.require(isinstance(seed,str) and len(seed)<=80,'Use a seed of up to 80 characters.')
-        w=world.new_world(seed or None,d.get('layout','atlas'),d.get('rules'),d.get('profile','balanced'));p=world.add_player(w,d.get('name'),d.get('build'),d.get('character'))
+        plan=d.get('project')
+        if plan is not None:
+            world.require(not seed and d.get('rules') is None and d.get('profile') is None,'Send a project template or its seed, profile and rules, not both.')
+            plan=engine.validate_project(plan);seed=plan['seed'];rules=plan['rules'];profile=plan['profile']
+            character=d.get('character') if d.get('character') is not None else plan.get('character')
+        else:rules=d.get('rules');profile=d.get('profile','balanced');character=d.get('character')
+        w=world.new_world(seed or None,d.get('layout','atlas'),rules,profile);p=world.add_player(w,d.get('name'),d.get('build'),character)
         while True:
             code=''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
             if not DB.execute('SELECT 1 FROM worlds WHERE code=?',(code,)).fetchone():break
@@ -198,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
         files['/particulate.js']=('particulate.js','text/javascript; charset=utf-8')
         files['/lighting-signatures.json']=('lighting-signatures.json','application/json')
         files['/survey.js']=('survey.js','text/javascript; charset=utf-8')
+        files['/projects.js']=('projects.js','text/javascript; charset=utf-8')
+        files['/project-templates-guide.txt']=('../docs/PROJECT-CREATION-TEMPLATES.md','text/plain; charset=utf-8')
         files['/continental-survey.json']=('continental-survey.json','application/json')
         files['/continental-reference.jpg']=('../reference/maps/continental-reference.jpg','image/jpeg')
         files['/resonance-reference.jpg']=('../reference/science/resonance-light-projection.jpg','image/jpeg')

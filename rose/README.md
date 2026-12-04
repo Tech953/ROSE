@@ -70,11 +70,15 @@ Rose saves separately to `%LOCALAPPDATA%\Rose\worlds.sqlite3` on Windows, or `~/
 
 ## Create the first field
 
+Rose opens on the engine menu. **NEW PROJECT** reveals field creation; **SAVED PROJECT** rejoins a recorded room by its code, resumes this browser's seat, or restores a saved character or project draft. **← ENGINE MENU** returns to the same choice.
+
 1. Enter your character name and discipline. Open comprehensive creation to set rendered presentation, appearance, pronouns, embodiment, origin, affiliation, biography, voice, mannerisms, goals, boundaries, attributes and proficiency training.
 2. Give the world a seed. Open **Infrastructure Generation / New World** and select Balanced, Frontier or Settlement. The nineteen variables can be edited independently within their displayed bounds.
 3. Enter the field and select **Begin World**. Another explorer can join the same host with the room code; one world supports up to six human seats.
 4. In **Move**, click ground to walk or a structure to approach. In **Interact**, click for Look/Talk, then hold or choose **Object Actions** for explicit work. Repair and supply draws require an adjacent approach; every step and attempt is checked by the host.
 5. Recruit up to two nearby traveling NPCs. Their designation includes stable generated lore, appearance, voice, personal items, training, conditions, pack, faction standing, attitude and contract readiness.
+
+The new-world panel also carries **project creation templates**. Five starter projects (balanced survey, frontier crossing, settlement works, quiet study, hazard frontier) fill the seed, profile and nineteen variables so they can be reviewed before entering; **SAVE PROJECT DRAFT**, **EXPORT PROJECT TEMPLATE** and a bounded import keep your own. A `Rose-project` v1 document carries creation choices and your current character creation record, never an existing world save. Read [the project creation template guide](docs/PROJECT-CREATION-TEMPLATES.md).
 
 The Scene Objects and destination selectors support keyboard operation. Focus the canvas to use **1/2/3** for cursor modes, **F** for selected actions, and **W/E/D/X/Z/A** or arrows for six-direction movement. Right-click cycles modes; Shift reveals objects. Prop fading, grid, network and CRT scanlines have individual toggles. The field's **Motion** selector follows System, Full or Reduced preferences. Audio starts muted and can be enabled explicitly.
 

@@ -208,11 +208,21 @@ window.RoseField=(()=>{
   holdTimer=setTimeout(()=>{holdTimer=null;if(identity!==lastScene||!press)return;const target=press.value;press=null;suppressClick=true;select(target);openMenu();},450);
  }
  function menuKey(event){if(event.key==='Escape'){event.preventDefault();closeMenu();return;}if(document.activeElement?.tagName==='SELECT'||!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;const buttons=Array.from(get('field-menu').querySelectorAll('button')).filter(b=>!b.disabled);if(!buttons.length)return;event.preventDefault();const index=buttons.indexOf(document.activeElement),next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next].focus({preventScroll:true});}
+ let ruleCatalog=null;
  function initRules(catalog){
+  ruleCatalog=catalog;
   for(const[group,fields]of Object.entries(catalog.limits)){const fieldset=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=group.toUpperCase();fieldset.append(legend);for(const[name,[min,max]]of Object.entries(fields)){const label=document.createElement('label');label.textContent=name.replaceAll('_',' ');const input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.step='1';input.value=catalog.rules[group][name];input.id=`rule-${group}-${name}`;input.dataset.group=group;input.dataset.variable=name;label.append(input);fieldset.append(label);}get('engine-fields').append(fieldset);}
   get('engine-profile').replaceChildren(...catalog.profiles.map(p=>new Option(p.toUpperCase(),p)));get('engine-profile').value='balanced';get('engine-profile').onchange=()=>{const preset=catalog.profile_rules[get('engine-profile').value];for(const[group,fields]of Object.entries(catalog.limits))for(const name of Object.keys(fields))get(`rule-${group}-${name}`).value=preset[group][name];};rulesReady=true;
  }
  function newWorld(){if(!rulesReady)throw Error('Engine configuration is still loading.');const rules={schema:1};get('engine-fields').querySelectorAll('input').forEach(input=>{const group=input.dataset.group;(rules[group]??={})[input.dataset.variable]=Number(input.value);});return{profile:get('engine-profile').value,rules};}
+ function applyNewWorld(profile,rules){
+  if(!rulesReady)throw Error('Engine configuration is still loading.');
+  if(!ruleCatalog.profiles.includes(profile))throw Error('Choose a listed generation profile.');
+  get('engine-profile').value=profile;
+  for(const[group,fields]of Object.entries(ruleCatalog.limits)){const supplied=rules?.[group]||{};
+   for(const[name,[min,max]]of Object.entries(fields)){const value=supplied[name]??ruleCatalog.profile_rules[profile][group][name];if(!Number.isInteger(value)||value<min||value>max)throw Error(`${group}.${name} must be an integer from ${min} to ${max}.`);get(`rule-${group}-${name}`).value=value;}
+  }
+ }
 
  function configure(callbacks){hooks=callbacks;RoseEnvironment.configure({act:hooks.act,select,busy:hooks.busy});get('walk-path').onclick=walk;get('stop-route').onclick=stop;get('field-destination').onchange=()=>select({type:'hex',pos:get('field-destination').value.split(',').map(Number)});get('field-object').onchange=()=>{if(get('field-object').value)select(selectionFromKey(get('field-object').value));};get('field-context').onclick=openMenu;get('field-menu-close').onclick=()=>closeMenu();get('field-menu').onkeydown=menuKey;
   for(const mode of ['move','interact','target'])get('cursor-'+mode).onclick=()=>setMode(mode);
@@ -237,5 +247,5 @@ window.RoseField=(()=>{
   for(const url of ['/art-manifest-rendered.json','/art-manifest-rendered-legacy.json','/art-manifest.json'])fetch(url).then(r=>{if(!r.ok)throw Error('Art manifest unavailable: '+url);return r.json();}).then(RosePrefabs.load).then(()=>draw(performance.now())).catch(e=>notice(e.message));
   function frame(now){if(!reduced()&&now-lastFrame>33){lastFrame=now;if(snapshot&&!document.hidden&&!get('rose-field').hidden)draw(now);}requestAnimationFrame(frame);}requestAnimationFrame(frame);
  }
- return{configure,initRules,newWorld,render,path,stop,reset,select,draw,project,hitAt,appearance:now=>propsAt(now),occlusion:now=>propsAt(now).filter(p=>p.faded).map(p=>selectionKey(p.selection)),get mode(){return cursorMode;},get menuOpen(){return menuOpen;},beforeAction:(op,data)=>{cancelPress();closeMenu();if(walking&&(op!=='act'||data.intent?.action!=='hex_move'))stop();}};
+ return{configure,initRules,newWorld,applyNewWorld,render,path,stop,reset,select,draw,project,hitAt,appearance:now=>propsAt(now),occlusion:now=>propsAt(now).filter(p=>p.faded).map(p=>selectionKey(p.selection)),get mode(){return cursorMode;},get menuOpen(){return menuOpen;},beforeAction:(op,data)=>{cancelPress();closeMenu();if(walking&&(op!=='act'||data.intent?.action!=='hex_move'))stop();}};
 })();

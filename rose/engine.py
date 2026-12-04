@@ -82,7 +82,71 @@ def catalog():
             'persistent material aging', 'weapon durability', 'physical destruction and finite salvage',
             'committed motion cues', 'solver-driven hardware animation'],
             'profile_rules': {k: validate(v, HOST_RULES) for k, v in PROFILES.items()},
+            'projects': project_catalog(),
             'art': 'Individual rendered field bodies, regional buildings with condition frames, original raster/vector archives and optional CRT presentation.'}
+
+
+PROJECTS = {
+    'balanced-survey': dict(label='Balanced survey', seed='rose-balanced-survey', profile='balanced', rules={},
+                            description='Even public works, moderate habitation and ordinary hazards for a first field record.'),
+    'frontier-crossing': dict(label='Frontier crossing', seed='rose-frontier-crossing', profile='frontier', rules={},
+                              description='Thin public works, few residents and longer walks between maintained places.'),
+    'settlement-works': dict(label='Settlement works', seed='rose-settlement-works', profile='settlement', rules={},
+                             description='Dense maintained works and heavy resident demand with little construct pressure.'),
+    'quiet-study': dict(label='Quiet study', seed='rose-quiet-study', profile='balanced',
+                        rules={'generation': {'population': 4, 'hostility': 6, 'infrastructure_density': 35},
+                               'combat': {'trigger_distance': 1}},
+                        description='A small, calm field for observation, conversation and construction practice.'),
+    'hazard-frontier': dict(label='Hazard frontier', seed='rose-hazard-frontier', profile='frontier',
+                            rules={'generation': {'starting_condition': 38, 'hostility': 60},
+                                   'combat': {'trigger_distance': 3}},
+                            description='Damaged works and frequent constructs that engage from a distance.'),
+}
+PROJECT_KEYS = {'format', 'version', 'name', 'description', 'seed', 'profile', 'rules', 'character'}
+PROJECT_TEXT = {'name': 80, 'description': 400, 'seed': 80}
+
+
+def project(name):
+    """Return one starter project as a complete, validated Rose-project v1 document."""
+    meta = PROJECTS.get(name)
+    if meta is None:
+        raise ValueError('Choose one of the listed project templates.')
+    return validate_project(dict(format='Rose-project', version=1, name=meta['label'],
+                                 description=meta['description'], seed=meta['seed'], profile=meta['profile'],
+                                 rules=for_world(meta['rules'], meta['profile'])))
+
+
+def validate_project(raw):
+    """Validate a Rose-project v1 template. It carries creation choices, never a world save."""
+    import characters
+    if type(raw) is not dict:
+        raise ValueError('A project template must be a JSON object.')
+    unknown = set(raw) - PROJECT_KEYS
+    if unknown:
+        raise ValueError('Unexpected project field: ' + ', '.join(sorted(unknown)) + '.')
+    if raw.get('format') != 'Rose-project' or type(raw.get('version')) is not int or raw.get('version') != 1:
+        raise ValueError('Use a Rose project template with format Rose-project and version 1.')
+    document = dict(format='Rose-project', version=1)
+    for key, limit in PROJECT_TEXT.items():
+        value = raw.get(key)
+        if not isinstance(value, str) or len(value) > limit or not all(ord(ch) >= 32 or ch in '\n\t' for ch in value):
+            raise ValueError(f'Invalid or oversized project {key}.')
+        document[key] = value.strip()
+    if not document['name']:
+        raise ValueError('The project needs a name.')
+    profile = raw.get('profile', 'balanced')
+    if profile not in PROFILES:
+        raise ValueError('Choose balanced, frontier or settlement as the project profile.')
+    document['profile'] = profile
+    document['rules'] = validate(raw.get('rules'))
+    if 'character' in raw:
+        document['character'] = characters.validate(raw['character'])
+    return document
+
+
+def project_catalog():
+    return [dict(id=name, label=meta['label'], description=meta['description'], project=project(name))
+            for name, meta in PROJECTS.items()]
 
 
 def blueprint(w):

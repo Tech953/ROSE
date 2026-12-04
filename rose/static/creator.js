@@ -39,6 +39,7 @@ window.RoseCreator={};
   const ids=['build',...fields.map(k=>'char-'+k),...Object.keys(catalog.attributes).map(k=>'char-attr-'+k),...Object.keys(catalog.skills).map(k=>'char-skill-'+k)],prior=ids.map(id=>[id,get(id).value]);
   try{if(!b||!b.character||typeof b.character!=='object'||Array.isArray(b.character))throw Error('The template needs a character record.');C.set(b.role,b.character);C.read();}catch(e){for(const[id,value]of prior)get(id).value=value;totals();throw Error(e.message+' Your previous draft is retained.');}
  }
+ C.bundle=bundle;C.applyBundle=applyBundle;
  get('character-draft').onclick=()=>{try{if(!RoseUI.write('localStorage','rose-character-draft',JSON.stringify(bundle())))throw Error('Browser storage is unavailable. Export the template to keep your draft.');message('Character draft saved in this browser.');}catch(e){message(e.message);}};
  get('character-load').onclick=()=>{try{const raw=RoseUI.read('localStorage','rose-character-draft');if(!raw)throw Error('No saved character draft is available.');applyBundle(JSON.parse(raw));message('Draft loaded.');}catch(e){message(e.message);}};
  get('character-export').onclick=()=>{try{const blob=new Blob([JSON.stringify(bundle(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download='Rose-character.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('Exported the character template; earned progress stays in the world save.');}catch(e){message(e.message);}};
