@@ -585,6 +585,18 @@ class ActionPreview(RoseTest):
         self.assertEqual(blocked['blocker']['pos'], [1, 0])
         self.assertIn('line of sight', blocked['reason'])
 
+    def test_facing_turns_position_into_a_flank_or_rear_bonus(self):
+        self.battle(pos=(1, 0))
+        threat = self.c['threat']
+        expected = {3: (0, ''), 5: (1, 'flank +1'), 0: (2, 'rear facing +2')}
+        for facing, (bonus, reason) in expected.items():
+            threat['facing'] = facing
+            preview = world.snapshot(self.w, self.p)['scene']['action_preview']['attack']
+            self.assertEqual((preview['facing'], preview['facing_reason']), (bonus, reason))
+        self.w['rules']['combat']['facing_bonus'] = 0
+        threat['facing'] = 0
+        self.assertEqual(world.snapshot(self.w, self.p)['scene']['action_preview']['attack']['facing'], 0)
+
     def test_receipt_records_the_roll_that_settled_an_action(self):
         enc = self.battle()
         self.act('attack', '')
@@ -635,17 +647,21 @@ class TerrainVariables(RoseTest):
         for group, name, value in [('combat', 'cover_bonus', 3), ('combat', 'high_ground', -1),
                                    ('combat', 'cover_bonus', '1'), ('combat', 'high_ground', True),
                                    ('combat', 'sight_rise', 0), ('combat', 'sight_rise', 4),
-                                   ('combat', 'sight_rise', '2'), ('combat', 'sight_rise', True)]:
+                                   ('combat', 'sight_rise', '2'), ('combat', 'sight_rise', True),
+                                   ('combat', 'facing_bonus', 3), ('combat', 'facing_bonus', -1),
+                                   ('combat', 'facing_bonus', '1'), ('combat', 'facing_bonus', True)]:
             with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                 engine.validate({group: {name: value}})
         rules = engine.validate({'combat': {'cover_bonus': 2, 'high_ground': 0}})
         self.assertEqual((rules['combat']['cover_bonus'], rules['combat']['high_ground']), (2, 0))
         self.assertEqual(engine.validate()['combat']['sight_rise'], 2)
         self.assertEqual(engine.validate({'combat': {'sight_rise': 3}})['combat']['sight_rise'], 3)
+        self.assertEqual(engine.validate()['combat']['facing_bonus'], 1)
+        self.assertEqual(engine.validate({'combat': {'facing_bonus': 0}})['combat']['facing_bonus'], 0)
         for starter in engine.PROJECTS:
             combat = engine.project(starter)['rules']['combat']
             self.assertEqual((combat['cover_bonus'], combat['high_ground']), (1, 1))
-            self.assertEqual(combat['sight_rise'], 2)
+            self.assertEqual((combat['sight_rise'], combat['facing_bonus']), (2, 1))
 
 
 class PersistenceTests(unittest.TestCase):

@@ -2,7 +2,7 @@
 window.RoseField=(()=>{
  const get=id=>document.getElementById(id),dirs=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]],key=p=>p.join(','),distance=(a,b=[0,0])=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[0]+a[1]-b[0]-b[1]));
  let hooks=null,snapshot=null,selected=null,walking=false,walkToken=0,grid=false,showLinks=false,rulesReady=false,lastScene=null,lastFrame=0;
- let cursorMode='move',hover=null,reveal=false,shiftReveal=false,fadeProps=true,menuOpen=false,menuGroup='look',holdTimer=null,press=null,suppressClick=false;
+ let cursorMode='move',hover=null,reveal=false,shiftReveal=false,fadeProps=true,showSight=false,menuOpen=false,menuGroup='look',holdTimer=null,press=null,suppressClick=false;
  const canvas=get('field-canvas'),ctx=canvas.getContext('2d'),width=1000,height=620;
  const opticalDrafts=new Map();
  const reduced=()=>RoseAnimations.reduced;
@@ -60,7 +60,7 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
   let line='Choose a destination, structure or person.';
   if(selected?.type==='structure'){const n=f.infrastructure.nodes.find(n=>n.id===selected.id);if(n){line=n.name.toUpperCase()+' / '+n.id+'\nHex ['+n.pos+'] · '+n.material+'\nCondition '+n.condition+'/100 · '+(n.enabled?'ENABLED':'ISOLATED')+' · '+(n.connected?'CONNECTED':'DISCONNECTED')+' · '+n.status;const ph=snapshot.particles?.photonics;if(n.kind==='workshop'&&ph)line+='\nSHARED RESONANCE / '+ph.band.toUpperCase()+' / '+ph.mode.toUpperCase()+' · STORED '+ph.energy.toFixed(3)+'\nASSIGNED WORKSHOP / '+(ph.source_node||'NONE');}}
   else if(selected?.type==='project'){const n=RoseEnvironment.projects().find(p=>p.id===selected.id);line=n?n.kind.toUpperCase()+' / '+n.id+' / '+n.stage.toUpperCase()+'\nHex ['+n.pos+'] · '+n.material+'\nWork '+n.work_done+'/'+n.work_required+' · reserved '+n.escrow+' · spent '+n.spent:'This project is complete or dismantled. Select its structure or another site.';}
-  else if(selected?.type==='unit'){const u=f.units.find(u=>u.id===selected.id);if(u)line=u.name+' / '+u.kind.toUpperCase()+'\nHex ['+u.pos+'] · health '+u.health+' · '+(u.task||u.pose);}
+  else if(selected?.type==='unit'){const u=f.units.find(u=>u.id===selected.id);if(u)line=u.name+' / '+u.kind.toUpperCase()+'\nHex ['+u.pos+'] · health '+u.health+' · facing '+['EAST','NORTHEAST','NORTHWEST','WEST','SOUTHWEST','SOUTHEAST'][u.facing||0]+' · '+(u.task||u.pose);}
   else if(selected?.type==='hex'){const tile=f.tiles[key(selected.pos)];if(tile)line='AXIAL HEX ['+tile.pos+']\n'+tile.prefab.toUpperCase()+' · '+(tile.passable?'WALKABLE':'SOLID')+' · cover +'+tile.cover+' · elevation '+(tile.elevation??0)+' · '+(tile.sight?'LINE OF SIGHT CLEAR':'LINE OF SIGHT BLOCKED BY '+blockerLabel(tile.sight_blocker)+' ['+(tile.sight_blocker?.pos??'?')+']');}
   const actions=optionsFor(),sections=[];for(const[group,label]of Object.entries(groups)){const entries=actions.filter(a=>a.group===group);if(!entries.length)continue;const section=document.createElement('div'),title=document.createElement('p');section.className='field-action-group';title.textContent=label;title.className='field-action-heading';section.append(title,...entries.map(a=>actionRow(a,'selection')));sections.push(section);}controls.replaceChildren(...sections);
   get('field-selection').textContent=line;get('field-route').textContent=!selected?'Choose a destination to preview movement.':route?(route.length-1)+' hexes · '+(f.combat?.active?(route.length-1)*f.ap_rules.move_ap+' AP':'six local steps per survival cycle'):'No unoccupied approach is currently available. An adjacent willing companion can be asked to make room.';
@@ -91,12 +91,13 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
   const enc=f.combat,names=new Map(f.units.map(u=>[u.id,u.name]));
   get('field-mode').textContent=enc?.active?`COMBAT / ROUND ${enc.round} / ${names.get(enc.current)||enc.current}`:'EXPLORATION / PUBLIC WORKS';
   get('field-ap').textContent=enc?.active?`YOUR AP ${enc.ap[value.me.id]||0} · MOVE ${f.ap_rules.move_ap} · STRIKE ${f.ap_rules.melee_ap} · SHOT ${f.ap_rules.ranged_ap}`:'REAL-TIME DISPLAY / SHARED ECOLOGICAL CLOCK';
-  get('field-turn-order').textContent=enc?.active?enc.order.map(id=>`${id===enc.current?'▶ ':''}${names.get(id)||id} (${enc.ap[id]||0} AP)`).join(' → '):'Exploration and combat share this location. Prepared poses keep each actor visually consistent.';
+  const health=new Map(f.units.map(u=>[u.id,u.health]));
+  get('field-turn-order').textContent=enc?.active?'ROUND '+enc.round+' / '+enc.order.map(id=>`${id===enc.current?'▶ ':''}${names.get(id)||id} ${health.get(id)??'?'} HP · ${enc.ap[id]||0} AP`).join(' → '):'Exploration and combat share this location. Prepared poses keep each actor visually consistent.';
   get('field-combat-controls').hidden=!(value.threat&&!value.threat.resolved)&&!enc?.active;
   get('end-turn').hidden=!enc?.active;get('engage').hidden=!!enc?.active;
   for(const[id,action]of [['engage','engage'],['end-turn','end_turn'],['combat-care','combat_care']])RoseUI.rule(get(id),f.action_availability[action].reason);
-  get('field-combat-hint').textContent=enc?.active?['attack','shoot','parley','flee','combat_care'].filter(a=>f.action_availability[a].reason).map(a=>`${{attack:'Strike',shoot:'Shot',parley:'Parley',flee:'Disengage',combat_care:'Care'}[a]}: ${f.action_availability[a].reason}`).join('\n'):f.action_availability.engage.reason;
-  const previews=f.action_preview||{},previewLine=['attack','shoot'].map(action=>{const pv=previews[action];if(!pv||pv.dc==null)return '';const label=action==='attack'?'STRIKE':'SHOT';return label+' '+pv.distance+' HEX · '+pv.ap+' AP'+(pv.scrap?' + '+pv.scrap+' SCRAP':'')+' · '+pv.chance+'% · needs D20 '+pv.need+' vs '+pv.dc+(pv.cover?' · cover −'+pv.cover:'')+(pv.high?' · high ground +'+pv.high:'')+(pv.blocker?' · '+blockerLabel(pv.blocker)+' ['+pv.blocker.pos+']':'')+' · '+pv.damage+' damage'+(pv.allowed?'':' · '+pv.reason);}).filter(Boolean);
+  get('field-combat-hint').textContent=enc?.active?((snapshot.threat&&!snapshot.threat.resolved?'THREAT / '+snapshot.threat.health+' health · '+snapshot.threat.intent+'\n':'')+['attack','shoot','parley','flee','combat_care'].filter(a=>f.action_availability[a].reason).map(a=>`${{attack:'Strike',shoot:'Shot',parley:'Parley',flee:'Disengage',combat_care:'Care'}[a]}: ${f.action_availability[a].reason}`).join('\n')):f.action_availability.engage.reason;
+  const previews=f.action_preview||{},previewLine=['attack','shoot'].map(action=>{const pv=previews[action];if(!pv||pv.dc==null)return '';const label=action==='attack'?'STRIKE':'SHOT';return label+' '+pv.distance+' HEX · '+pv.ap+' AP'+(pv.scrap?' + '+pv.scrap+' SCRAP':'')+' · '+pv.chance+'% · needs D20 '+pv.need+' vs '+pv.dc+(pv.cover?' · cover −'+pv.cover:'')+(pv.high?' · high ground +'+pv.high:'')+(pv.blocker?' · '+blockerLabel(pv.blocker)+' ['+pv.blocker.pos+']':'')+' · '+pv.damage+' damage'+(pv.facing?' · '+pv.facing_reason:'')+(pv.allowed?'':' · '+pv.reason);}).filter(Boolean);
   get('field-preview').textContent=previewLine.join('\n');get('field-preview').hidden=!previewLine.length;
   get('field-events').textContent=(enc?.log||f.events.map(e=>e.text)).slice(-4).join('\n');
   const lastReceipt=enc?.receipts?.at(-1);
@@ -159,7 +160,8 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
  function hoverAt(event){if(!field())return;const[x,y]=coordinates(event);if(press&&Math.hypot(x-press.x,y-press.y)>12)cancelPress();hover=hitAt(x,y);let hint='';
   if(hover){if(cursorMode==='target'){const action=get('target-action').value,availability=field().action_availability[action];hint=hover.type==='unit'&&hover.id==='threat'?(availability?.reason||action.toUpperCase()+' · '+(action==='shoot'?field().ap_rules.ranged_ap+' AP + 1 scrap':field().ap_rules.melee_ap+' AP')):'Targeting applies to the hostile construct.';}
    else if(cursorMode==='interact'){const primary=optionsFor(hover).find(a=>a.default)||optionsFor(hover)[0];hint=nameFor(hover)+' · '+(primary?.reason||'CLICK '+(primary?.label||'LOOK'));}
-   else hint=nameFor(hover)+' · CLICK TO WALK / APPROACH';}
+   else if(showSight&&hover.type==='hex'){const t=field().tiles[key(hover.pos)];hint=nameFor(hover)+' · '+(t.sight?'VISIBLE · COVER '+t.cover+' · HEIGHT '+(t.elevation??0):'UNSEEN FROM YOUR HEX');}
+  else hint=nameFor(hover)+' · CLICK TO WALK / APPROACH';}
   get('field-hover').textContent=hint;draw(performance.now());
  }
  function drawDetail(props,palette,lighting){
@@ -180,12 +182,13 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
    if(f.combat?.active&&reachable.has(key(tile.pos)))hex(tile.pos,tile.elevation,'#94c9a017');
    if(routeKeys.has(key(tile.pos)))hex(tile.pos,tile.elevation,'#e8c99b35','#ccb991');
   }
+  if(showSight){for(const tile of Object.values(f.tiles)){if(!tile.sight)hex(tile.pos,tile.elevation,'#06100bcc');else if(!tile.passable)hex(tile.pos,tile.elevation,'#e2a1812e');else{const fill=tile.cover>=2?'#e2a18138':tile.cover?'#e8c99b22':(tile.elevation??0)>=2?'#9bc7e026':null;if(fill)hex(tile.pos,tile.elevation,fill);}}}
   if(showLinks){for(const link of f.infrastructure.links){ctx.strokeStyle=link.condition>=30?'#b0a77a77':'#c5876b88';ctx.lineWidth=2;ctx.setLineDash([4,5]);ctx.beginPath();link.path.forEach((p,i)=>{const point=project(p);i?ctx.lineTo(...point):ctx.moveTo(...point);});ctx.stroke();ctx.setLineDash([]);}}
 
   RoseEnvironment.plants(ctx,f,snapshot.location.region,project,size,palette);
   const props=propsAt(now),lighting=RoseLighting.prepare(f,snapshot.location.region,props,size/34,snapshot.particles?.photonics,project);
   RoseLighting.pools(ctx,lighting);
-  for(const prop of props){const[x,y]=prop.screen;ctx.save();ctx.translate(x,y);ctx.scale(size/34,size/34);if(prop.faded)ctx.globalAlpha=.24;
+  for(const prop of props){const[x,y]=prop.screen;ctx.save();ctx.translate(x,y);ctx.scale(size/34,size/34);if(prop.faded||showSight&&!f.tiles[key(prop.pos)]?.sight)ctx.globalAlpha=.24;
    if(prop.type==='rock')RosePrefabs.rock(ctx,palette,prop.tile,prop.frame);else if(prop.type==='project')RoseEnvironment.drawProject(ctx,prop,palette);else if(prop.type==='structure'){RosePrefabs.structure(ctx,prop.node,prop.time,palette,prop.frame);RoseLighting.glow(ctx,prop,lighting);}else RosePrefabs.unit(ctx,prop.u,prop.pose,prop.time,palette,RoseLighting.sample(lighting,prop.pos,prop.screen),prop.frame);ctx.restore();
   }
   drawDetail(props,palette,lighting);
@@ -233,9 +236,9 @@ function nameFor(value){if(value?.type==='hex')return 'HEX ['+value.pos+']';if(v
   for(const mode of ['move','interact','target'])get('cursor-'+mode).onclick=()=>setMode(mode);
   for(const group of Object.keys(groups))get('field-menu-'+group).onclick=()=>{menuGroup=group;renderMenu();};
   get('target-action').value='attack';get('target-action').onchange=()=>{updateMode();get('field-hover').textContent='';};
-  reveal=RoseUI.read('localStorage','rose-reveal')==='on';fadeProps=RoseUI.read('localStorage','rose-prop-fade')!=='off';
-  const settings=()=>{get('toggle-reveal').textContent='REVEAL '+(reveal?'ON':'OFF');get('toggle-reveal').setAttribute('aria-pressed',String(reveal));get('toggle-occlusion').textContent='PROP FADE '+(fadeProps?'ON':'OFF');get('toggle-occlusion').setAttribute('aria-pressed',String(fadeProps));};settings();
-  get('toggle-reveal').onclick=()=>{reveal=!reveal;RoseUI.write('localStorage','rose-reveal',reveal?'on':'off');settings();draw(performance.now());};get('toggle-occlusion').onclick=()=>{fadeProps=!fadeProps;RoseUI.write('localStorage','rose-prop-fade',fadeProps?'on':'off');settings();draw(performance.now());};
+  reveal=RoseUI.read('localStorage','rose-reveal')==='on';fadeProps=RoseUI.read('localStorage','rose-prop-fade')!=='off';showSight=RoseUI.read('localStorage','rose-sight-overlay')==='on';
+  const settings=()=>{get('toggle-reveal').textContent='REVEAL '+(reveal?'ON':'OFF');get('toggle-reveal').setAttribute('aria-pressed',String(reveal));get('toggle-occlusion').textContent='PROP FADE '+(fadeProps?'ON':'OFF');get('toggle-occlusion').setAttribute('aria-pressed',String(fadeProps));get('toggle-sight').textContent='SIGHT OVERLAY '+(showSight?'ON':'OFF');get('toggle-sight').setAttribute('aria-pressed',String(showSight));};settings();
+  get('toggle-reveal').onclick=()=>{reveal=!reveal;RoseUI.write('localStorage','rose-reveal',reveal?'on':'off');settings();draw(performance.now());};get('toggle-occlusion').onclick=()=>{fadeProps=!fadeProps;RoseUI.write('localStorage','rose-prop-fade',fadeProps?'on':'off');settings();draw(performance.now());};get('toggle-sight').onclick=()=>{showSight=!showSight;RoseUI.write('localStorage','rose-sight-overlay',showSight?'on':'off');settings();draw(performance.now());};
   get('field-audio').onclick=async()=>{try{await RoseAudio.toggle();get('field-audio').textContent='AUDIO '+(RoseAudio.enabled?'ON':'OFF');get('field-audio').setAttribute('aria-pressed',String(RoseAudio.enabled));}catch(error){notice(error.message);}};
   get('toggle-grid').onclick=()=>{grid=!grid;get('toggle-grid').textContent='HEX GRID '+(grid?'ON':'OFF');draw(performance.now());};get('toggle-links').onclick=()=>{showLinks=!showLinks;get('toggle-links').textContent='NETWORK '+(showLinks?'ON':'OFF');draw(performance.now());};get('engage').onclick=()=>commit('engage');get('end-turn').onclick=()=>commit('end_turn');get('combat-care').onclick=()=>commit('combat_care');
   get('export-engine').onclick=async()=>{try{const data=await hooks.export(),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Rose-infrastructure-blueprint.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){notice(error.message);}};

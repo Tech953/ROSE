@@ -106,6 +106,30 @@ def high_ground(w, s, source, target):
     return max(0, rise) * rules['high_ground']
 
 
+FACING_NAMES = ('EAST', 'NORTHEAST', 'NORTHWEST', 'WEST', 'SOUTHWEST', 'SOUTHEAST')
+
+
+def position_of(subject):
+    return subject.get('local_pos') or subject.get('local', {}).get('pos')
+
+
+def facing_advantage(w, defender, attacker_pos):
+    """A defender can be flanked or struck from behind; facing is six-way and saved."""
+    bonus = w['rules']['combat']['facing_bonus']
+    here = position_of(defender)
+    if not bonus or not here:
+        return 0, ''
+    current = defender.get('facing')
+    if current is None:
+        current = defender.get('local', {}).get('facing', 0)
+    delta = (animations.facing(here, attacker_pos) - current) % 6
+    if delta == 3:
+        return bonus * 2, f'rear facing +{bonus * 2}'
+    if delta in (2, 4):
+        return bonus, f'flank +{bonus}'
+    return 0, ''
+
+
 def preview(w, c, p, op, engine):
     """A read-only forecast for one attack, using the same modifiers the resolver will use."""
     s, t, rules = c['scene'], c.get('threat'), w['rules']['combat']
@@ -122,10 +146,13 @@ def preview(w, c, p, op, engine):
         result['blocker'] = {k: result['blocker'].get(k) for k in ('pos', 'prefab', 'opaque')}
     cover = s['tiles'][hx.key(t['local_pos'])].get('cover', 0) * rules['cover_bonus'] if ranged else 0
     high = high_ground(w, s, p['local']['pos'], t['local_pos'])
-    result['cover'], result['high'] = cover, high
-    context = dict(action=op, modifier=high - cover, reasons=[f'high ground +{high}'] if high else [])
+    face, face_reason = facing_advantage(w, t, p['local']['pos'])
+    result['cover'], result['high'], result['facing'], result['facing_reason'] = cover, high, face, face_reason
+    context = dict(action=op, modifier=high - cover + face, reasons=[f'high ground +{high}'] if high else [])
     if cover:
         context['reason'] = f'target hex cover −{cover}'
+    if face:
+        context.setdefault('reasons', []).append(face_reason)
     f = engine.checks.forecast(w, p, 'body', t['defense'], 'ballistics' if ranged else 'transversal', engine, context)
     threshold = min(20, max(2, t['defense'] - f['bonus']))
     condition = p.get('gear', {}).get('crystallin' if ranged else 'field_staff', {}).get('condition', 100)
@@ -276,8 +303,10 @@ def companion_turn(w, c, ally, engine):
     cost = w['rules']['combat']['melee_ap']
     if hx.distance(ally['local']['pos'], t['local_pos']) == 1 and budget >= cost and materials.operable(ally,'field_staff'):
         high = high_ground(w, c['scene'], ally['local']['pos'], t['local_pos'])
+        face, face_reason = facing_advantage(w, t, ally['local']['pos'])
         ok, roll = engine.check(w, ally, 'body', t['defense'], 'transversal',
-                                dict(action='attack', modifier=high, reasons=[f'high ground +{high}'] if high else []))
+                                dict(action='attack', modifier=high + face,
+                                     reasons=[r for r in [f'high ground +{high}' if high else '', face_reason] if r]))
         factor=materials.weapon_use(w,ally)
         if ok:
             damage = max(1,int((5 + ally['character']['attributes']['body'])*factor))
@@ -309,10 +338,12 @@ def enemy_turn(w, c, engine):
         cover = c['scene']['tiles'][hx.key(target['local']['pos'])].get('cover', 0) * w['rules']['combat']['cover_bonus']
         guard = target.get('local_guard', 0)
         high = high_ground(w, c['scene'], t['local_pos'], target['local']['pos'])
+        face, face_reason = facing_advantage(w, target, t['local_pos'])
         ok, roll = engine.check(w, target, 'body', t['attack'], 'fieldcraft',
-                                dict(action='guard', modifier=cover + guard - high,
+                                dict(action='guard', modifier=cover + guard - high - face,
                                      reason=f'hex cover +{cover}, guarded stance +{guard}',
-                                     reasons=[f'enemy high ground −{high}'] if high else []))
+                                     reasons=[r for r in [f'enemy high ground −{high}' if high else '',
+                                                          f'flanked −{face}' if face else ''] if r]))
         damage = 0 if ok else max(1, t['damage'] - (2 if guard else 0))
         defenders = [a for a in live.values() if a.get('owner') == target['id'] and a['health'] >= 35
                      and a.get('local_guard', 0) and hx.distance(a['local']['pos'], target['local']['pos']) <= 1]
@@ -421,7 +452,9 @@ def handle(w, p, intent, raw, engine):
                 p['inventory']['scrap'] -= 1
             cover = s['tiles'][hx.key(t['local_pos'])].get('cover', 0) * rules['cover_bonus'] if ranged else 0
             high = high_ground(w, s, p['local']['pos'], t['local_pos'])
-            context = dict(action=op, modifier=high - cover, reasons=[f'high ground +{high}'] if high else [])
+            face, face_reason = facing_advantage(w, t, p['local']['pos'])
+            context = dict(action=op, modifier=high - cover + face,
+                           reasons=[r for r in [f'high ground +{high}' if high else '', face_reason] if r])
             if cover:
                 context['reason'] = f'target hex cover −{cover}'
             ok, mechanics = engine.check(w, p, 'body', t['defense'], 'ballistics' if ranged else 'transversal', context)

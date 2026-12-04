@@ -26,6 +26,7 @@
     "trigger_distance": 2,
     "cover_bonus": 1,
     "high_ground": 1,
-    "sight_rise": 2
+    "sight_rise": 2,
+    "facing_bonus": 1
   }
 }

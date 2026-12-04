@@ -56,11 +56,12 @@ async function main(){
   await require('./ui-launcher.cjs')({context,ids});
   await require('./ui-join.cjs')({context,ids,base,setupInterface});
   await require('./ui-projects.cjs')({context,ids,document,get,base,all});
-  assert.equal(get('engine-fields').querySelectorAll('input').length,22,'The terrain and sight variables are offered');
+  assert.equal(get('engine-fields').querySelectorAll('input').length,23,'The terrain, sight and facing variables are offered');
   assert.equal(Number(get('rule-combat-cover_bonus').value),1);
   assert.equal(Number(get('rule-combat-high_ground').value),1);
   assert.equal(Number(get('rule-combat-sight_rise').value),2);
-  assert.match(get('launcher-engine').textContent,/22 VARIABLES/);
+  assert.equal(Number(get('rule-combat-facing_bonus').value),1);
+  assert.match(get('launcher-engine').textContent,/23 VARIABLES/);
   get('char-appearance').value='A repaired coat with rose seams';get('char-voice').value='Quiet, exact sentences';get('char-goal').value='Leave dependable public works';
   get('rule-generation-hostility').value=100;ids.name.value='Rose Explorer';ids.seed.value='ui-rose';await ids['join-form'].requestSubmit();
   assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);
@@ -69,7 +70,7 @@ async function main(){
   const mine=read().scene.units.find(u=>u.mine).pos;assert.equal(read().scene.tiles[mine.join(',')].sight,true,'Your own hex is visible');
   context.RoseField.select({type:'hex',pos:mine});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT CLEAR/);
   const hidden=Object.values(read().scene.tiles).find(t=>!t.sight);assert.ok(hidden,'The field reports hexes its ridges hide');
-  context.RoseField.select({type:'hex',pos:hidden.pos});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT BLOCKED BY .*\[-?\d+,-?\d+\]/);
+  context.RoseField.select({type:'hex',pos:hidden.pos});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT BLOCKED BY .*\[-?\d+,-?\d+\]/);ids['toggle-sight'].click();assert.equal(ids['toggle-sight'].textContent,'SIGHT OVERLAY ON');assert.equal(ids['toggle-sight'].attrs['aria-pressed'],'true');assert.equal(context.localStorage.getItem('rose-sight-overlay'),'on');ids['toggle-sight'].click();assert.equal(ids['toggle-sight'].textContent,'SIGHT OVERLAY OFF');
   if(canvasModule){let timer;try{await Promise.race([context.RosePrefabs.ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Indexed sprite bank did not finish loading')),15000);})]);}finally{clearTimeout(timer);}}
   if(canvasModule){assert.equal(context.RosePrefabs.style,'rendered','Fresh clients use the baked 3D style');assert.equal(context.RosePrefabs.loaded,144,'All prepared body, environment and monolith entries decoded');}
   require('./ui-visuals.cjs')({context,ids,read,canvasModule,root});
@@ -116,7 +117,7 @@ async function main(){
   const blueprint=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,op:'engine_export'})}).then(r=>r.json());assert.equal(blueprint.format,'Rose-infrastructure-blueprint');assert.ok(!JSON.stringify(blueprint).includes(session.token));
   ids.prompt.value='I become omnipotent';await ids['action-form'].requestSubmit();assert.equal(ids.prompt.value,'I become omnipotent');assert.match(ids.result.textContent,/could not map/);
   await command('north');assert.equal(read().me.pos.join(','),'-10,2',ids.error.textContent);assert.equal(ids['field-combat-controls'].hidden,false);
-  await ids.engage.click();assert.match(ids['field-mode'].textContent,/COMBAT/);assert.equal(ids['end-turn'].hidden,false);assert.match(ids['field-preview'].textContent,/STRIKE \d+ HEX · \d+ AP · \d+%/);assert.match(ids['field-preview'].textContent,/needs D20 \d+ vs \d+/);
+  await ids.engage.click();assert.match(ids['field-mode'].textContent,/COMBAT/);assert.equal(ids['end-turn'].hidden,false);assert.match(ids['field-preview'].textContent,/STRIKE \d+ HEX · \d+ AP · \d+%/);assert.match(ids['field-turn-order'].textContent,/ROUND 1 \/ .* \d+ HP · \d+ AP/);assert.match(ids['field-combat-hint'].textContent,/THREAT \/ \d+ health · /);assert.match(ids['field-preview'].textContent,/needs D20 \d+ vs \d+/);
   await require('./ui-interactions.cjs')({context,ids,read,canvasModule,phase:'combat',root});
   await command('guard');assert.match(ids.result.textContent,/stance/);assert.match(ids['field-receipt'].textContent,/WHY \/ .* GUARD:/);await ids['end-turn'].click();assert.match(ids['field-ap'].textContent,/YOUR AP/);
   await command('parley');assert.equal(read().scene.combat.active,false,ids.error.textContent);assert.match(ids['field-mode'].textContent,/EXPLORATION/);
