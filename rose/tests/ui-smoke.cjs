@@ -69,7 +69,7 @@ async function main(){
   const mine=read().scene.units.find(u=>u.mine).pos;assert.equal(read().scene.tiles[mine.join(',')].sight,true,'Your own hex is visible');
   context.RoseField.select({type:'hex',pos:mine});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT CLEAR/);
   const hidden=Object.values(read().scene.tiles).find(t=>!t.sight);assert.ok(hidden,'The field reports hexes its ridges hide');
-  context.RoseField.select({type:'hex',pos:hidden.pos});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT BLOCKED/);
+  context.RoseField.select({type:'hex',pos:hidden.pos});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT BLOCKED BY .*\[-?\d+,-?\d+\]/);
   if(canvasModule){let timer;try{await Promise.race([context.RosePrefabs.ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Indexed sprite bank did not finish loading')),15000);})]);}finally{clearTimeout(timer);}}
   if(canvasModule){assert.equal(context.RosePrefabs.style,'rendered','Fresh clients use the baked 3D style');assert.equal(context.RosePrefabs.loaded,144,'All prepared body, environment and monolith entries decoded');}
   require('./ui-visuals.cjs')({context,ids,read,canvasModule,root});

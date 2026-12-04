@@ -402,6 +402,8 @@ class TacticalTests(RoseTest):
         report = world.snapshot(self.w, self.p)['scene']['tiles']
         self.assertTrue(report[hx.key(start)]['sight'], 'Your own hex is always visible')
         self.assertFalse(report[hx.key(goal)]['sight'], 'The ridge hides the far hex')
+        self.assertEqual(report[hx.key(goal)]['sight_blocker']['pos'], route[-1], 'The readout names the hiding hex')
+        self.assertNotIn('sight_blocker', report[hx.key(start)])
         self.w['rules']['combat']['sight_rise'] = 3
         report = world.snapshot(self.w, self.p)['scene']['tiles']
         self.assertTrue(report[hx.key(goal)]['sight'], 'Raising the rule clears the same ridge')
@@ -567,6 +569,18 @@ class LineOfSight(RoseTest):
         self.assertFalse(hx.visible(tiles, [0, 0], [4, 0]), 'A rise far above the line hides the far side')
         tiles['2,0']['elevation'] = hx.SIGHT_RISE - 1
         self.assertTrue(hx.visible(tiles, [0, 0], [4, 0]), 'A small rise is seen over')
+
+    def test_reading_names_the_nearest_hex_on_the_line(self):
+        tiles = self.flatten([0, 0], [4, 0])
+        tiles['1,0']['elevation'] = 2
+        tiles['3,0']['elevation'] = 2
+        blocker = hx.sight_blocker(tiles, [0, 0], [4, 0])
+        self.assertEqual(blocker['pos'], [1, 0], 'The first hex on the line is the one named')
+        self.assertFalse(blocker['opaque'])
+        tiles['1,0'].update(elevation=0, passable=False, opaque=True, prefab='rock')
+        blocker = hx.sight_blocker(tiles, [0, 0], [4, 0])
+        self.assertEqual((blocker['pos'], blocker['prefab'], blocker['opaque']), ([1, 0], 'rock', True))
+        self.assertIsNone(hx.sight_blocker(tiles, [0, 0], [1, 0]))
 
     def test_rock_far_below_the_line_is_seen_over(self):
         tiles = self.flatten([0, 0], [4, 0])

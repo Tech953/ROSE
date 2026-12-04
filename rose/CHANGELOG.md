@@ -9,6 +9,8 @@
 
 - Make cover and elevation tactical: hex cover and elevation apply through `combat.cover_bonus` and `combat.high_ground` in guard, melee and crystallin resolution, raising the engine to twenty-one variables; the launcher offers all of them and the hex readout shows both.
 
+- Name the hiding hex in a blocked readout: the readout shows the first rock, structure or high-ground hex on the sight line instead of only reporting that the view is blocked.
+
 - Show line of sight in the hex readout: a selected hex reports whether the world's `combat.sight_rise` rule leaves it visible from your position, using the same test as a shot.
 
 - Move the line-of-sight threshold into the rules: `combat.sight_rise` (1–3, default 2) sets how far clear of the sight line a hex must stand to block it or be seen over, raising the engine to twenty-two variables; the launcher offers it and the docs describe it.

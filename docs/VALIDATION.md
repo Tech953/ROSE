@@ -1,3 +1,11 @@
+# Naming the hiding hex — validation (4 December 2026)
+
+`hexgrid.sight_blocker()` now returns the first hex on the sight line that hides the goal, and `visible()` is its `None` check, so the host stamps each blocked tile with a `sight_blocker` record (position, prefab, opaque) alongside `sight`. The readout appends `LINE OF SIGHT BLOCKED BY <TERRAIN> [hex]`, labelling a rock, an opaque structure by its prefab, or walkable high ground as `HIGH GROUND`.
+
+`python3 -m unittest discover -s tests` passes **476 tests in 38.545 seconds**. The new geometry case puts two blocking hexes on one line and checks the first is named, then turns that hex into a rock and checks its prefab and opacity travel with it, and confirms an adjacent goal reports no blocker. The readout case now also checks the named position matches the ridge on the line and that a clear tile carries no blocker. `node tests/ui-smoke.cjs --core` exits 0 and matches the readout's `BLOCKED BY <label> [x,y]` text for a real blocked hex.
+
+Checked through the modeled DOM and the canvas flow, not a full browser layout; the longer blocked line wrapping on a narrow field panel remains untested.
+
 # Sight in the hex readout — validation (4 December 2026)
 
 Each local scene tile now carries a `sight` result computed by the host with the world's own `combat.sight_rise`, and the hex readout appends `LINE OF SIGHT CLEAR` or `LINE OF SIGHT BLOCKED`.

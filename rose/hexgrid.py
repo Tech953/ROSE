@@ -67,23 +67,28 @@ def path(tiles, start, goal, occupied=()):
 SIGHT_RISE = 2
 
 
-def visible(tiles, start, goal, sight_rise=SIGHT_RISE):
-    """Ground on the line blocks sight when it stands far above it; rock far below it is seen over."""
+def sight_blocker(tiles, start, goal, sight_rise=SIGHT_RISE):
+    """The first hex on the line that hides the goal, or None when nothing does."""
     route = line(start, goal)[1:-1]
     low = tiles.get(key(start), {}).get('elevation', 0)
     high = tiles.get(key(goal), {}).get('elevation', 0)
     for index, pos in enumerate(route, 1):
         tile = tiles.get(key(pos))
         if tile is None:
-            return False
+            return dict(pos=pos, prefab='unmapped', opaque=True)
         sight = low + (high - low) * index / (len(route) + 1)
         offset = tile.get('elevation', 0) - sight
         if tile.get('opaque', False):
             if offset > -sight_rise:
-                return False
+                return tile
         elif offset >= sight_rise:
-            return False
-    return True
+            return tile
+    return None
+
+
+def visible(tiles, start, goal, sight_rise=SIGHT_RISE):
+    """Ground on the line blocks sight when it stands far above it; rock far below it is seen over."""
+    return sight_blocker(tiles, start, goal, sight_rise) is None
 
 
 def parse(value):

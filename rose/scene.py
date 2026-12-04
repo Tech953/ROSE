@@ -173,7 +173,10 @@ def public(w, p, engine):
         project['surface_view']=engine.weathering.public_object(original) if original else None
     sight_rise = w['rules']['combat']['sight_rise']
     for tile in result['tiles'].values():
-        tile['sight'] = hx.visible(s['tiles'], p['local']['pos'], tile['pos'], sight_rise)
+        blocker = hx.sight_blocker(s['tiles'], p['local']['pos'], tile['pos'], sight_rise)
+        tile['sight'] = blocker is None
+        if blocker:
+            tile['sight_blocker'] = {k: blocker.get(k) for k in ('pos', 'prefab', 'opaque')}
         if tile['prefab']=='rock':
             tile['visual']={'model':'rock_'+c['region'], 'tone':tile['variant']%3}
             tile['surface_view']=engine.weathering.public_object(c['scene']['tiles'][hx.key(tile['pos'])])
