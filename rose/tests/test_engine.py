@@ -673,6 +673,37 @@ class RovingTravel(RoseTest):
         self.assertEqual(scene['id'], world.key(*destination))
         self.assertEqual([u['name'] for u in scene['units'] if u['id'] == 'threat'], ['existing unresolved construct'])
 
+    def test_a_crossing_replaces_a_resolved_destination_construct(self):
+        x, y = self.p['pos']
+        for direction, (dx, dy) in world.DIRS.items():
+            destination = [x + dx, y + dy]
+            if self.w.get('layout') != 'atlas' or geography.info(*destination)['passable']:
+                break
+        else:
+            self.fail('No passable adjacent sector for the crossing')
+        sector = world.visit(self.w, *destination)
+        resolved = dict(id='threat', name='resolved destination construct', health=0, defense=12,
+                        attack=11, damage=7, state='disabled', intent='standing down',
+                        lore='A disabled generated construct.', resolved=True)
+        sector['threat'] = resolved
+        self.w['rules']['generation']['hostility'] = 100
+        for tick in range(120):
+            if world.rng(self.w['seed'], 'roam', sector['x'], sector['y'], tick).randrange(100) < 50:
+                self.w['tick'] = tick
+                break
+        else:
+            self.fail('No seeded tick draws a rover')
+        result = world.act(self.w, self.p, dict(action='move', target=direction))
+        replacement = sector['threat']
+        self.assertIsNot(replacement, resolved, 'The crossing replaced the resolved construct')
+        self.assertFalse(replacement['resolved'])
+        self.assertIn(replacement['name'], {'roving salvage drone', 'roving route warden', 'drawn reclamation construct'})
+        self.assertIn('is drawn to the crossing', result['text'])
+        self.assertTrue(resolved['resolved'], 'The replaced construct itself is left as it stood')
+        scene = world.snapshot(self.w, self.p)['scene']
+        self.assertEqual(scene['id'], world.key(*destination))
+        self.assertEqual([u['name'] for u in scene['units'] if u['id'] == 'threat'], [replacement['name']])
+
     def test_crossing_into_a_sector_can_draw_a_rover(self):
         roamer = dict(name='roving test construct')
         x, y = self.p['pos']
