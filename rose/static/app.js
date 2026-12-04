@@ -30,13 +30,28 @@ function joinFromLink(){
  $('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite}`;
  $('join-form').requestSubmit();
 }
+function recordedSeat(code){const saved=RoseUI.session('localStorage');return saved&&saved.code===code?saved:null;}
+function finishInvite(){pendingInvite='';$('entry-note').hidden=true;if(typeof history!=='undefined'&&history.replaceState)history.replaceState(null,'','/');}
+async function resumeInvite(){
+ const saved=recordedSeat(pendingInvite);
+ if(!saved||busy)return false;
+ $('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · RESUMING RECORDED SEAT${saved.name?' / '+saved.name:''}`;
+ try{useSession(saved);RoseUI.write('sessionStorage','rose-session',JSON.stringify(saved));state=null;loadedCharacterId=null;
+  if(await poll()){finishInvite();return true;}
+ }catch(e){pollError=pollError||e.message;}
+ if(!pollError)return false;
+ const rejected=/not recognized/i.test(pollError);pollError=null;useSession(null);state=null;error('');
+ if(rejected){RoseUI.remove('localStorage','rose-session');RoseUI.remove('sessionStorage','rose-session');$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · RECORDED SEAT EXPIRED`;return false;}
+ // The host could not be reached: keep the seat and ask for another try instead of joining anew.
+ $('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · RECORDED SEAT NOT VERIFIED · TRY AGAIN`;return true;
+}
 function openEntry(mode){entryMode=mode;$('launcher').hidden=true;$('entry-form-panel').hidden=false;$('character-builder').hidden=false;$('join-code').hidden=mode!=='saved';$('join-seed').hidden=mode!=='new';$('join-templates').hidden=mode!=='new';$('saved-drafts').hidden=mode!=='saved';$('entry-mode').textContent=mode==='saved'?'SAVED PROJECT / REJOIN FIELD':'NEW PROJECT / FIELD CREATION';$('entry-submit').textContent=mode==='saved'?'JOIN SAVED FIELD →':'CREATE PROJECT →';if(mode!=='saved')$('code').value='';}
 $('new-project').onclick=()=>openEntry('new');$('saved-project').onclick=()=>openEntry('saved');$('entry-back').onclick=()=>showLauncher();
 $('saved-project-draft').onclick=()=>{$('project-load').click();openEntry('new');};$('saved-character-draft').onclick=()=>$('character-load').click();
 showLauncher();
 $('name').value=rememberedName();
 pendingInvite=typeof RoseJoinQr!=='undefined'&&typeof location!=='undefined'?RoseJoinQr.codeFromPath(location.pathname):'';
-if(pendingInvite){openEntry('saved');$('code').value=pendingInvite;$('entry-note').hidden=false;$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · ${$('name').value.trim()?'JOINING…':'ENTER YOUR NAME TO JOIN'}`;}
+if(pendingInvite){openEntry('saved');$('code').value=pendingInvite;$('entry-note').hidden=false;$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · ${recordedSeat(pendingInvite)?'RESUMING RECORDED SEAT':$('name').value.trim()?'JOINING…':'ENTER YOUR NAME TO JOIN'}`;}
 fetch('/health').then(r=>r.ok?r.json():null).then(h=>{if(h&&Array.isArray(h.addresses))hostAddresses=h.addresses.slice(0,3);renderInvite();}).catch(()=>{});
 let crt=RoseUI.read('localStorage','rose-crt')!=='off';
 const displayProfile=$('display-profile'),savedDisplay=RoseUI.read('localStorage','rose-display-profile');
@@ -127,7 +142,7 @@ $('confirm-intent').onclick=async()=>{if(!suggestion)return;if(await action('act
 RoseField.configure({act:action,export:()=>api('engine_export'),busy:()=>busy});
 RoseWorld.configure({act:action});
 RoseParticulate.configure({act:action,export:target=>api('particle_export',{target:target||''}),busy:()=>busy});
-fetch('/catalog').then(r=>{if(!r.ok)throw Error('Cannot load character creation.');return r.json();}).then(c=>{catalog=c;RoseCreator.init(c.characters);RoseField.initRules(c.engine);RoseProjects.init(c.engine);$('launcher-engine').textContent=`ENGINE ${c.engine.version} · ${c.engine.profiles.length} GENERATION PROFILES · 19 VARIABLES · ${c.engine.projects.length} PROJECT TEMPLATES · 1–6 EXPLORERS ON ONE HOST`;if(pendingInvite)joinFromLink();const update=()=>{$('build-note').textContent=Object.entries(c.characters.presets[RoseCreator.role()].attributes).map(([k,v])=>`${k.toUpperCase()} ${v}`).join(' · ');};const change=$('build').onchange;$('build').onchange=()=>{change();update();};update();if(state)render();}).catch(e=>error(e.message));
+fetch('/catalog').then(r=>{if(!r.ok)throw Error('Cannot load character creation.');return r.json();}).then(async c=>{catalog=c;RoseCreator.init(c.characters);RoseField.initRules(c.engine);RoseProjects.init(c.engine);$('launcher-engine').textContent=`ENGINE ${c.engine.version} · ${c.engine.profiles.length} GENERATION PROFILES · 19 VARIABLES · ${c.engine.projects.length} PROJECT TEMPLATES · 1–6 EXPLORERS ON ONE HOST`;if(pendingInvite&&!(await resumeInvite()))joinFromLink();const update=()=>{$('build-note').textContent=Object.entries(c.characters.presets[RoseCreator.role()].attributes).map(([k,v])=>`${k.toUpperCase()} ${v}`).join(' · ');};const change=$('build').onchange;$('build').onchange=()=>{change();update();};update();if(state)render();}).catch(e=>error(e.message));
 
 poll();setInterval(()=>{if(state?.atlas?.navigation.status==='traveling')poll();},500);setInterval(poll,4000);
 window.addEventListener('unhandledrejection',e=>error('The interface could not complete an operation: '+(e.reason?.message||e.reason)));

@@ -5,6 +5,7 @@
 - Add a new-world template menu with five starter projects, a browser draft, export and validated import; rejected files retain the current draft.
 - Let the host create a world from a validated project document and refuse requests that mix a project with seed, profile or rules.
 - Add join links (`/j/<room code>`) that fill and submit the room code, remember the last explorer name, and a launcher QR of the recorded room, drawn locally with a reachable host address.
+- Resume the seat a browser already holds when its join link reopens, instead of joining as a second explorer and losing the old character; an unrecognised seat is dropped and the link joins fresh.
 
 # 0.19.0 — 2026-10-18
 

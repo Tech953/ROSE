@@ -108,6 +108,43 @@ module.exports = async ({ context, ids, base, setupInterface }) => {
   assert.match(markup, /role="img"/);
   assert.equal(known.ids['launcher-join-note'].textContent, '', 'The ordinary share needs no extra explanation');
 
+  // A browser that already holds a seat in this room resumes it on the same link.
+  const stored = { ...known.context.localStorage.items };
+  const roomState = () => fetch(base + '/api', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...created, op: 'state' })
+  }).then(response => response.json());
+  const before = await roomState();
+  const again = setupInterface(base, tempDir(), { location: arrival, localStorage: storage(stored) });
+  let resumed = null;
+  for (let attempt = 0; attempt < 250 && !resumed; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (again.ids.game.hidden === false) resumed = again.context.sessionStorage.getItem('rose-session');
+  }
+  assert.ok(resumed, 'A link in a browser that already holds this seat resumes it: ' + (again.ids.error.textContent || 'no error shown'));
+  assert.equal(JSON.parse(resumed).id, JSON.parse(joined).id, 'The recorded seat is reused rather than replaced');
+  assert.equal(again.ids.game.hidden, false);
+  assert.equal(again.ids.entry.hidden, true, 'Resuming closes the entry screen');
+  assert.equal(again.ids['entry-note'].hidden, true, 'The link note clears once the field is restored');
+  assert.equal(again.ids['entry-mode'].textContent, 'SAVED PROJECT / REJOIN FIELD');
+  const after = await roomState();
+  assert.equal(after.players.length, before.players.length, 'Resuming adds no explorer to the room');
+  assert.deepEqual(after.players.map(p => p.id).sort(), before.players.map(p => p.id).sort(), 'The room keeps exactly the seats it had');
+  assert.equal(JSON.parse(stored['rose-session']).id, JSON.parse(joined).id, 'The remembered seat was the one that joined');
+
+  // A seat the host no longer recognises is dropped, and the link joins fresh instead of failing.
+  const stale = { ...JSON.parse(joined), token: 'stale-seat-token-0001' };
+  const expired = setupInterface(base, tempDir(), {
+    location: arrival, localStorage: storage({ 'rose-name': 'Link Scout', 'rose-session': JSON.stringify(stale) })
+  });
+  let fresh = null;
+  for (let attempt = 0; attempt < 250 && !fresh; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (expired.ids.game.hidden === false) fresh = expired.context.sessionStorage.getItem('rose-session');
+  }
+  assert.ok(fresh, 'An expired seat falls back to the ordinary join: ' + (expired.ids.error.textContent || 'no error shown'));
+  assert.notEqual(JSON.parse(fresh).id, JSON.parse(joined).id, 'An expired seat is not reused');
+  assert.equal(JSON.parse(expired.context.localStorage.getItem('rose-session')).id, JSON.parse(fresh).id, 'The new seat replaces the expired record');
+
   // Without a remembered name the link still opens the room and asks for a name.
   const unknown = setupInterface(base, tempDir(), { location: arrival, localStorage: storage() });
   await new Promise(resolve => setTimeout(resolve, 600));
@@ -126,5 +163,5 @@ module.exports = async ({ context, ids, base, setupInterface }) => {
   assert.equal(malformed.ids['entry-form-panel'].hidden, true);
   assert.equal(malformed.ids['launcher-invite'].hidden, true);
 
-  console.log('PASS: join links — eight-character path links, reference-matched QR matrices at both address sizes, a real room joined from its link with a remembered name, launcher sharing, a name prompt when none is remembered and a malformed link refused.');
+  console.log('PASS: join links — eight-character path links, reference-matched QR matrices at both address sizes, a real room joined from its link with a remembered name, a link resuming the seat this browser already holds without adding an explorer, an expired seat falling back to a fresh join, launcher sharing, a name prompt when none is remembered and a malformed link refused.');
 };
