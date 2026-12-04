@@ -791,6 +791,24 @@ class RovingTravel(RoseTest):
         self.assertEqual(one['scouted'], two['scouted'])
         self.assertEqual([s['name'] for s in one['scouted']], ['shared rover'])
 
+    def test_movement_never_replaces_a_resolved_or_truce_construct(self):
+        for state in ('disabled', 'truce'):
+            with self.subTest(state=state):
+                w = world.new_world('rover-blocked', layout='legacy')
+                p = world.add_player(w, 'Walker', 'NanoClad Scout')
+                w.update(code='ROVERBLOCK', started=True, tick=6)
+                source = world.visit(w, 3, 0)
+                destination = world.visit(w, 4, 0)
+                rover = source['threat'] = self._rover('moving rover')
+                blocked = destination['threat'] = dict(
+                    id='threat', name='blocked depot construct', health=20 if state == 'truce' else 0,
+                    defense=12, attack=11, damage=7, state=state,
+                    intent='standing down', lore='A resolved test construct.', resolved=True)
+                world.act(w, p, dict(action='look'))
+                self.assertIs(source['threat'], rover, 'The rover stays when its only neighbour is blocked')
+                self.assertIs(destination['threat'], blocked, 'Movement cannot replace a '+state+' construct')
+                self.assertEqual(destination['threat']['name'], 'blocked depot construct')
+
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
         for direction, (dx, dy) in world.DIRS.items():

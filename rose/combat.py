@@ -58,7 +58,7 @@ def move_rovers(w, engine, p=None):
             n = w['cells'].get(nk)
             if not n or n.get('landmark') or nk in occupied:
                 continue
-            if n.get('threat') and not n['threat'].get('resolved'):
+            if n.get('threat') is not None:
                 continue
             if w.get('layout') == 'atlas':
                 import geography
