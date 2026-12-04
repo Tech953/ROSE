@@ -1,3 +1,13 @@
+# Project creation templates — validation (4 December 2026)
+
+Adds the `Rose-project` v1 creation format, the new-world template menu and the host creation path.
+
+The complete Python suite passes **461 tests** with no failures or errors once Pillow is installed for `test_monoliths`; `tests/test_projects.py` adds ten cases covering every starter document, forged and oversized imports, character validation and `op: "create"` with a project, including the mixed-request refusal.
+
+`node tests/ui-smoke.cjs --core` passes the new engine-launcher flow (initial menu, mode-specific fields and claim, the room-code requirement for a saved rejoin and stored-draft access) and the project-template flow (host-published menu, starter apply, export shape, four rejected imports with draft retention, a valid import applying creation choices and the browser draft round trip) together with the existing visual, lighting, monolith and continuous-scenery flows. The run then stops at the pre-existing native particle-canvas size check in `tests/ui-environment.cjs` on this sandbox's `@napi-rs/canvas` build; unmodified HEAD fails at the same assertion, so it is not caused by this change. Full browser layout remains untested, and the modeled semantic DOM does not establish rendered accessibility.
+
+See `PROJECT-CREATION-TEMPLATES.md`.
+
 # Rose 0.18.0 — Validation
 
 Validated on 16 October 2026. The complete Python suite passes **438 tests in 34.970 seconds**. The source-linked art-direction tests cover all 80 image contributions, 44 exact lore records, 58 exact cited facts, evidence/placement boundaries, 110 unit recipes, 43 qualitative products, defensive current-region narration, public blueprint data and fixed HTTP routes.

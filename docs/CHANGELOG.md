@@ -1,3 +1,10 @@
+# Unreleased
+
+- Open the interface on an engine menu: **NEW PROJECT** for field creation, **SAVED PROJECT** for recorded rooms, stored drafts and session resume.
+- Add the `Rose-project` v1 creation template: seed, profile, all nineteen variables and an optional character record in one bounded document.
+- Add a new-world template menu with five starter projects, a browser draft, export and validated import; rejected files retain the current draft.
+- Let the host create a world from a validated project document and refuse requests that mix a project with seed, profile or rules.
+
 # 0.19.0 — 2026-10-18
 
 - Share a stable regional content grammar across Thorns, Stem and Rose.
