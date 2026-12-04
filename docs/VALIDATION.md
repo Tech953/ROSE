@@ -1,3 +1,9 @@
+# Engagement facing — validation (4 December 2026)
+
+`tactical.begin()` now turns every human and ally toward the construct and points the construct at the initiating explorer before initiative runs. Previously both sides defaulted to heading 0, so a construct standing east of the player read as facing away and the first strike received the rear bonus. The new case checks both saved headings, the preview's zero facing bonus and the absence of `rear facing` in the first committed check's reasons.
+
+`python3 -m unittest discover -s tests` passes **488 tests in 37.535 seconds**.
+
 # Field legibility and tactical reactions — validation (4 December 2026)
 
 The tactical layer now exposes a read-only attack forecast, a sight/cover overlay, saved facing with a bounded flank/rear rule, overwatch, breakable stone cover, cover-seeking wounded constructs, local exploration memory, XP training, resting rovers and a memoised sight read. The field also shows the round, health, AP and threat intent, and the latest committed action's roll as **WHY**.

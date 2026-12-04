@@ -696,6 +696,16 @@ class ActionPreview(RoseTest):
         threat['facing'] = 0
         self.assertEqual(world.snapshot(self.w, self.p)['scene']['action_preview']['attack']['facing'], 0)
 
+    def test_engagement_turns_both_sides_before_the_first_attack(self):
+        self.battle(pos=(1, 0))
+        threat = self.c['threat']
+        self.assertEqual(threat['facing'], tactical.animations.facing(threat['local_pos'], self.p['local']['pos']))
+        self.assertEqual(self.p['local']['facing'], tactical.animations.facing(self.p['local']['pos'], threat['local_pos']))
+        preview = world.snapshot(self.w, self.p)['scene']['action_preview']['attack']
+        self.assertEqual((preview['facing'], preview['facing_reason']), (0, ''), 'The opening attack is not a rear attack')
+        self.act('attack', '')
+        self.assertNotIn('rear facing', ' '.join(self.p['last_check']['reasons']))
+
     def test_receipt_records_the_roll_that_settled_an_action(self):
         enc = self.battle()
         self.act('attack', '')
