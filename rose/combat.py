@@ -18,14 +18,16 @@ def ensure(c,w,engine):
     return c['threat']
 
 def roam(w, c, engine, chance):
-    """A camp or crossing can draw a mover even where a construct already stood resolved.
+    """A camp or crossing can draw a mover even where a disabled wreck still stands.
 
-    Landmarks stay safe: no draw happens in a landmark sector, whether the caller is a
-    rest at its shelter or a crossing into it. The starting field station is that same
-    camp, so the coordinate check keeps it quiet on a legacy map that records no landmark."""
+    A negotiated truce is not wreckage, so it stays in force: the draw refuses it just as
+    movement does. Landmarks stay safe: no draw happens in a landmark sector, whether the
+    caller is a rest at its shelter or a crossing into it. The starting field station is
+    that same camp, so the coordinate check keeps it quiet on a legacy map that records no
+    landmark."""
     if c.get('landmark') or [c['x'], c['y']] == w.get('spawn'):
         return None
-    if c.get('threat') and not c['threat'].get('resolved'):
+    if c.get('threat') and (not c['threat'].get('resolved') or c['threat'].get('state') == 'truce'):
         return None
     g = engine.rng(w['seed'], 'roam', c['x'], c['y'], w['tick'])
     if g.randrange(100) >= max(0, min(100, chance)):

@@ -754,6 +754,16 @@ class RovingTravel(RoseTest):
         self.assertTrue(self.c['threat']['roving'])
         self.assertIn('follows the camp', result['text'])
 
+    def test_a_rest_keeps_a_negotiated_truce(self):
+        camp = self._ordinary_camp()
+        before = camp['threat'] = dict(self._rover('truce guard'), resolved=True, health=20, state='truce')
+        camp['shelter'] = 3
+        self._rest_tick(succeeds=True)
+        result = self.act('rest')
+        self.assertIs(camp['threat'], before, 'A rest draw cannot replace a negotiated truce')
+        self.assertEqual(camp['threat']['state'], 'truce')
+        self.assertNotIn('follows the camp', result['text'])
+
     def test_a_failed_rest_roll_leaves_a_resolved_construct(self):
         before = self.c['threat'] = dict(self._rover('resolved guard'), resolved=True, health=0, state='disabled')
         self._rest_tick(succeeds=False)
@@ -928,6 +938,22 @@ class RovingTravel(RoseTest):
         world.tick(w)
         self.assertIs(free['threat'], rover, 'The rover still moves once an ordinary neighbour is known')
         self.assertIsNone(station['threat'])
+
+    def test_a_crossing_keeps_a_negotiated_truce(self):
+        destination = self._known_sector(1)
+        destination['landmark'] = None
+        before = destination['threat'] = dict(self._rover('truce warden'), resolved=True, health=20, state='truce')
+        self.w['rules']['generation']['hostility'] = 100
+        for tick in range(120):
+            if world.rng(self.w['seed'], 'roam', destination['x'], destination['y'], tick).randrange(100) < 50:
+                self.w['tick'] = tick
+                break
+        else:
+            self.fail('No seeded tick draws a rover')
+        result = world.act(self.w, self.p, dict(action='move', target='east'))
+        self.assertIs(destination['threat'], before, 'A crossing draw cannot replace a negotiated truce')
+        self.assertEqual(destination['threat']['state'], 'truce')
+        self.assertNotIn('drawn to the crossing', result['text'])
 
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
