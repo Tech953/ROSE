@@ -654,6 +654,51 @@ class RovingTravel(RoseTest):
         self.assertEqual([t['name'] for t in holders], ['seeded rover'])
         self.assertEqual(holders[0]['roamed_tick'], 6)
 
+    def test_a_reloaded_engaged_rover_resumes_and_expires_when_its_encounter_closes(self):
+        source = self._known_sector(1)
+        withdrawal = self._known_sector(2)
+        free = world.visit(self.w, source['x'], source['y'] + 1)
+        if self.w.get('layout') == 'atlas':
+            self.assertTrue(geography.info(free['x'], free['y'])['passable'])
+        for cell in (source, withdrawal, free):
+            cell.update(threat=None, landmark=None)
+        self.p['pos'] = [source['x'], source['y']]
+        self.c = world.local(self.w, self.p)
+        rover = source['threat'] = self._rover('engaged rover')
+        self.w['tick'] = world.combat.ROVER_INTERVAL
+        self.act('engage', '')
+        self.assertEqual(rover['state'], 'engaged', 'Engaging turns the rover to face the expedition')
+        self.assertTrue(tactical.active(source))
+
+        # The server saves the world mid-encounter; the flag and the live scene both reload.
+        saved = json.loads(json.dumps(self.w))
+        restored = next(c for c in saved['cells'].values() if (c['x'], c['y']) == (source['x'], source['y']))
+        saved_free = next(c for c in saved['cells'].values() if (c['x'], c['y']) == (free['x'], free['y']))
+        mate = next(p for p in saved['players'] if p['id'] == self.p['id'])
+        reloaded = restored['threat']
+        self.assertEqual(reloaded['state'], 'engaged', 'The engaged flag survives the save')
+        self.assertTrue(tactical.active(restored), 'The encounter is still live after the reload')
+
+        held = saved['tick']
+        world.tick(saved)
+        self.assertEqual(saved['tick'], held, 'A live encounter holds the world clock')
+        self.assertIs(restored['threat'], reloaded, 'The engaged rover neither moves nor ages out mid-encounter')
+
+        # Withdrawal ends the encounter: the rover is due a move, so the next pulse walks it on.
+        mate['pos'] = [withdrawal['x'], withdrawal['y']]
+        tactical.close(saved, restored, 'withdrawn', world)
+        self.assertFalse(tactical.active(restored))
+        self.assertIsNone(restored['threat'], 'The rover leaves its sector once the encounter closes')
+        self.assertIs(saved_free['threat'], reloaded, 'The released rover takes the one free neighbour')
+        self.assertEqual(reloaded['state'], 'watchful')
+        self.assertEqual(reloaded['roamed_tick'], saved['tick'], 'The move restarts its quiet interval')
+        self.assertEqual(rover['roamed_tick'], 0, 'The fixture rover was due a move at tick 6')
+
+        # The lifetime it was spared during the encounter still runs once the clock resumes.
+        saved['tick'] = reloaded['roamed_tick'] + world.combat.ROVER_LIFETIME
+        world.tick(saved)
+        self.assertIsNone(saved_free['threat'], 'The released rover expires on its ordinary lifetime')
+
     def test_a_rover_in_the_current_sector_does_not_move_before_the_action(self):
         before = self.c['threat'] = self._rover('current rover')
         self.w['tick'] = 29
