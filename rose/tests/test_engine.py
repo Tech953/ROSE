@@ -526,6 +526,44 @@ class TacticalTests(RoseTest):
         self.assertFalse(self.p['local_overwatch'])
         self.assertIn('overwatch', [entry['action'] for entry in enc['receipts']])
 
+    def test_withdrawal_clears_a_reserved_overwatch(self):
+        self.equip_crystallin()
+        self.act('goto', '-8,3')
+        self.act('enter_location', '')
+        self.p['local']['pos'] = [5, 0]
+        self.battle(pos=(1, 0))
+        self.act('overwatch', '')
+        self.assertTrue(self.p['local_overwatch'])
+        self.act('flee', '')
+        self.assertFalse(self.p['local_overwatch'],
+                         'Withdrawing releases the watched line instead of carrying it to the next fight')
+
+    def test_a_companion_ending_the_encounter_clears_the_watchers_overwatch(self):
+        self.equip_crystallin()
+        ally = self.w['actors'][0]
+        self.act('recruit', ally['id'])
+        ally.update(health=100, energy=100, attitude=100)
+        enc = self.battle(health=60, pos=(2, 0))
+        self.c['threat']['local_pos'] = [2, 0]
+        self.c['threat']['health'] = 1
+        ally['local']['pos'] = [1, 0]
+        enc.update(order=[self.p['id'], ally['id'], 'threat'], index=0, current=self.p['id'])
+        self.act('overwatch')
+        self.assertTrue(self.p['local_overwatch'])
+        self.act('end turn')
+        self.assertTrue(self.c['threat']['resolved'], 'The companion disables the construct')
+        self.assertFalse(self.p['local_overwatch'],
+                         'An ally closing the encounter releases the reservation')
+
+    def test_engaging_clears_a_stale_overwatch_and_guard(self):
+        self.equip_crystallin()
+        self.p['local_overwatch'] = True
+        self.p['local_guard'] = 2
+        self.battle(pos=(2, 0))
+        self.assertFalse(self.p['local_overwatch'], 'A new encounter does not inherit the last watched line')
+        self.assertEqual(self.p['local_guard'], 0)
+        self.assertTrue(tactical.availability(self.w, self.c, self.p, world)['overwatch']['allowed'])
+
     def test_a_shot_breaks_adjacent_stone_cover_into_rubble(self):
         self.equip_crystallin()
         self.battle(pos=(2, 0))

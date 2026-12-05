@@ -1,5 +1,6 @@
 # Unreleased
 
+- Release every participant's combat stance when an encounter closes, and clear a stale overwatch or guard when the next one begins: a watcher who withdrew or whose ally ended the fight no longer keeps a blocked Overwatch control and a free charge-free shot in the following encounter.
 - Remove the unused pre-AP combat handler in `combat.py`: every combat action already resolves in `tactical.py`, and the duplicate could only have struck without initiative or action points and left a construct marked engaged with no live encounter.
 - Turn both sides toward each other when an encounter begins, with the construct facing the player who started it, so an unset facing or a different first player cannot grant a free rear attack on the opening strike.
 - Preview both attacks before committing: the field shows distance, AP, scrap, target defense, the resolver's real bonus, hit chance, expected damage, cover, height and the first blocking hex; committed actions retain a structured receipt with the D20 result.

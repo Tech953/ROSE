@@ -219,6 +219,11 @@ def close(w, c, outcome, engine, beneficiary=None):
     enc['active'] = False
     enc['outcome'] = outcome
     enc['current'] = None
+    # Close releases each participant's stance, including a watcher who already withdrew.
+    for a in [*w['players'], *w['actors']]:
+        if a.get('id') in enc.get('participants', []):
+            a['local_guard'] = 0
+            a['local_overwatch'] = False
     t = c['threat']
     t['state'] = {'disabled': 'disabled', 'truce': 'truce'}.get(outcome, 'watchful')
     if outcome in {'disabled', 'truce'}:
@@ -262,7 +267,10 @@ def begin(w, c, p, engine):
     c['scene']['encounter'] = enc
     for a in [*humans, *allies]:
         enc['ap'][a['id']] = points(w, a)
+    # A stance belongs to the encounter that set it; nothing watched or guarded earlier carries in.
+    for a in [*(a for a in w['players'] if a['pos'] == p['pos']), *allies]:
         a['local_guard'] = 0
+        a['local_overwatch'] = False
     enc['ap']['threat'] = points(w, None, True)
     # Both sides turn toward each other before the first action; a missing facing must not read as a rear attack.
     for a in [*humans, *allies]:
