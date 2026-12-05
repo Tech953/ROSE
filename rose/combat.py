@@ -18,7 +18,12 @@ def ensure(c,w,engine):
     return c['threat']
 
 def roam(w, c, engine, chance):
-    """A camp or crossing can draw a mover even where a construct already stood resolved."""
+    """A camp or crossing can draw a mover even where a construct already stood resolved.
+
+    Landmarks stay safe: no draw happens in a landmark sector, whether the caller is a
+    rest at its shelter or a crossing into it."""
+    if c.get('landmark'):
+        return None
     if c.get('threat') and not c['threat'].get('resolved'):
         return None
     g = engine.rng(w['seed'], 'roam', c['x'], c['y'], w['tick'])

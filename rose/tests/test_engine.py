@@ -611,6 +611,7 @@ class RovingTravel(RoseTest):
             p = world.add_player(w, 'Walker', 'NanoClad Scout')
             w.update(code='ROAM', started=True, tick=4)
             c = world.local(w, p)
+            c['landmark'] = None
             c['threat'] = None
             worlds.append((w, c))
         (w1, c1), (w2, c2) = worlds
@@ -623,6 +624,15 @@ class RovingTravel(RoseTest):
         if self.w.get('layout') == 'atlas':
             self.assertTrue(geography.info(*destination)['passable'])
         return world.visit(self.w, *destination)
+
+    def _ordinary_camp(self):
+        """Stand on a sheltered sector that is not a landmark, where a rest can draw."""
+        camp = self._known_sector(1)
+        camp['landmark'] = None
+        camp['shelter'] = max(1, camp.get('shelter', 0))
+        self.p['pos'] = [camp['x'], camp['y']]
+        self.c = world.local(self.w, self.p)
+        return camp
 
     @staticmethod
     def _rover(name='seeded rover'):
@@ -684,12 +694,33 @@ class RovingTravel(RoseTest):
         self.fail('No seeded rest tick matches the requested outcome')
 
     def test_a_resting_camp_draws_a_real_rover(self):
+        self._ordinary_camp()
         self.c['threat'] = None
         self._rest_tick(succeeds=True)
         result = self.act('rest')
         self.assertTrue(self.c['threat']['roving'])
         self.assertFalse(self.c['threat']['resolved'])
         self.assertIn(self.c['threat']['name'], result['text'])
+        self.assertIn('follows the camp', result['text'])
+
+    def test_a_rest_at_a_landmark_shelter_draws_no_rover(self):
+        self.c['threat'] = None
+        self.c['landmark'] = {'name': 'Test sanctuary'}
+        self.c['shelter'] = 3
+        self._rest_tick(succeeds=True)
+        self.assertIsNone(world.combat.roam(self.w, self.c, world, 100),
+                          'A landmark refuses the draw even at full chance')
+        result = self.act('rest')
+        self.assertIsNone(self.c['threat'], 'Resting at a landmark shelter leaves the sector quiet')
+        self.assertNotIn('follows the camp', result['text'])
+
+    def test_an_ordinary_shelter_still_draws_a_rover(self):
+        self.c['threat'] = None
+        self.c.pop('landmark', None)
+        self.c['shelter'] = 3
+        self._rest_tick(succeeds=True)
+        result = self.act('rest')
+        self.assertTrue(self.c['threat']['roving'], 'An ordinary shelter still draws a rover')
         self.assertIn('follows the camp', result['text'])
 
     def test_rest_leaves_an_unresolved_construct_untouched(self):
@@ -701,6 +732,7 @@ class RovingTravel(RoseTest):
         self.assertNotIn('follows the camp', result['text'])
 
     def test_rest_replaces_a_resolved_construct(self):
+        self._ordinary_camp()
         self.c['threat'] = dict(self._rover('resolved guard'), resolved=True, health=0, state='disabled')
         self._rest_tick(succeeds=True)
         result = self.act('rest')
@@ -763,6 +795,7 @@ class RovingTravel(RoseTest):
             p = world.add_player(w, 'Walker', 'NanoClad Scout')
             w.update(code='ROAM', started=True, tick=4)
             c = world.local(w, p)
+            c['landmark'] = None
             c['threat'] = None
             worlds.append((w, c))
         (w1, c1), (w2, c2) = worlds
@@ -774,6 +807,7 @@ class RovingTravel(RoseTest):
         self.assertEqual(first['health'], second['health'])
 
     def test_roam_chance_bounds_are_inclusive(self):
+        self.c['landmark'] = None
         self.c['threat'] = None
         self.w['tick'] = 4
         self.assertIsNone(world.combat.roam(self.w, self.c, world, 0))
@@ -1005,6 +1039,7 @@ class SightCache(RoseTest):
         self.assertEqual(len(scene._SIGHT_CACHE), 2, 'Changed terrain is a new sight entry')
 
     def test_a_resting_camp_can_draw_a_roving_construct(self):
+        self.c['landmark'] = None
         self.c['shelter'] = 2
         self.c['threat'] = None
         roamer = dict(name='roving salvage drone')
