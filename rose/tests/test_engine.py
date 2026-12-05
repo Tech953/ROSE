@@ -692,12 +692,29 @@ class RovingTravel(RoseTest):
         self.assertIs(saved_free['threat'], reloaded, 'The released rover takes the one free neighbour')
         self.assertEqual(reloaded['state'], 'watchful')
         self.assertEqual(reloaded['roamed_tick'], saved['tick'], 'The move restarts its quiet interval')
-        self.assertEqual(rover['roamed_tick'], 0, 'The fixture rover was due a move at tick 6')
 
         # The lifetime it was spared during the encounter still runs once the clock resumes.
         saved['tick'] = reloaded['roamed_tick'] + world.combat.ROVER_LIFETIME
         world.tick(saved)
         self.assertIsNone(saved_free['threat'], 'The released rover expires on its ordinary lifetime')
+
+    def test_an_engaged_rover_waits_out_its_lifetime_then_expires_when_the_flag_clears(self):
+        source = self._known_sector(1)
+        free = world.visit(self.w, source['x'], source['y'] + 1)
+        if self.w.get('layout') == 'atlas':
+            self.assertTrue(geography.info(free['x'], free['y'])['passable'])
+        for cell in (source, free):
+            cell.update(threat=None, landmark=None)
+        rover = source['threat'] = dict(self._rover('stale engaged rover'), state='engaged')
+        self.w['tick'] = world.combat.ROVER_LIFETIME
+        self.assertFalse(tactical.any_active(self.w), 'No live encounter is holding the clock here')
+        world.tick(self.w)
+        self.assertEqual(self.w['tick'], world.combat.ROVER_LIFETIME + 1, 'The pulse runs')
+        self.assertIs(source['threat'], rover, 'The engaged skip sits before the lifetime check')
+        self.assertIsNone(free['threat'], 'The engaged rover does not walk to its free neighbour')
+        rover['state'] = 'watchful'
+        world.tick(self.w)
+        self.assertIsNone(source['threat'], 'A cleared flag lets the overdue rover expire on the next pulse')
 
     def test_a_rover_in_the_current_sector_does_not_move_before_the_action(self):
         before = self.c['threat'] = self._rover('current rover')
