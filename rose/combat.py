@@ -21,8 +21,9 @@ def roam(w, c, engine, chance):
     """A camp or crossing can draw a mover even where a construct already stood resolved.
 
     Landmarks stay safe: no draw happens in a landmark sector, whether the caller is a
-    rest at its shelter or a crossing into it."""
-    if c.get('landmark'):
+    rest at its shelter or a crossing into it. The starting field station is that same
+    camp, so the coordinate check keeps it quiet on a legacy map that records no landmark."""
+    if c.get('landmark') or [c['x'], c['y']] == w.get('spawn'):
         return None
     if c.get('threat') and not c['threat'].get('resolved'):
         return None
