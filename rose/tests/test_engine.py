@@ -906,6 +906,29 @@ class RovingTravel(RoseTest):
         self.assertEqual(second['pos'], [4, 0])
         self.assertEqual(first['pos'], [0, 0])
 
+    def test_a_rover_never_moves_into_the_starting_field_station(self):
+        w = world.new_world('legacy-station', layout='legacy')
+        p = world.add_player(w, 'Walker', 'NanoClad Scout')
+        w.update(code='STATIONROVER', started=True, tick=5)
+        station = world.visit(w, *w['spawn'])
+        station['landmark'] = None
+        station['threat'] = None
+        self.assertEqual([station['x'], station['y']], w['spawn'],
+                         'The fixture is the starting field station on a legacy map')
+        source = world.visit(w, 1, 0)
+        rover = source['threat'] = self._rover('station-shy rover')
+        outpost = world.visit(w, 2, 1)
+        outpost['threat'] = None
+        p['pos'] = [2, 1]
+        world.tick(w)
+        self.assertIs(source['threat'], rover, 'The field station is not a movement destination either')
+        self.assertIsNone(station['threat'], 'The starting camp stays empty')
+        free = world.visit(w, 1, 1)
+        free['threat'] = None
+        world.tick(w)
+        self.assertIs(free['threat'], rover, 'The rover still moves once an ordinary neighbour is known')
+        self.assertIsNone(station['threat'])
+
     def test_a_real_crossing_places_the_rover_in_the_destination_sector(self):
         x, y = self.p['pos']
         for direction, (dx, dy) in world.DIRS.items():

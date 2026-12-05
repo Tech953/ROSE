@@ -39,7 +39,10 @@ def roam(w, c, engine, chance):
 
 
 def move_rovers(w, engine, p=None):
-    """Move unresolved rovers between known sectors on a deterministic cycle."""
+    """Move unresolved rovers between known sectors on a deterministic cycle.
+
+    Landmarks are already refused as destinations. The starting field station is refused
+    by coordinate too, so a legacy map with no landmark record still keeps its camp quiet."""
     if any((c.get('scene', {}).get('encounter') or {}).get('active') for c in w['cells'].values()):
         return
     now = w['tick']
@@ -62,7 +65,7 @@ def move_rovers(w, engine, p=None):
         for dx, dy in engine.DIRS.values():
             nk = engine.key(c['x'] + dx, c['y'] + dy)
             n = w['cells'].get(nk)
-            if not n or n.get('landmark') or nk in occupied or nk in current:
+            if not n or n.get('landmark') or [n['x'], n['y']] == w.get('spawn') or nk in occupied or nk in current:
                 continue
             if n.get('threat') is not None:
                 continue
