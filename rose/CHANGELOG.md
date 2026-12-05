@@ -1,5 +1,6 @@
 # Unreleased
 
+- Remove the unused pre-AP combat handler in `combat.py`: every combat action already resolves in `tactical.py`, and the duplicate could only have struck without initiative or action points and left a construct marked engaged with no live encounter.
 - Turn both sides toward each other when an encounter begins, with the construct facing the player who started it, so an unset facing or a different first player cannot grant a free rear attack on the opening strike.
 - Preview both attacks before committing: the field shows distance, AP, scrap, target defense, the resolver's real bonus, hit chance, expected damage, cover, height and the first blocking hex; committed actions retain a structured receipt with the D20 result.
 - Add a sight and cover overlay, a saved six-way facing modifier (`combat.facing_bonus`, 0–2, default 1, raising the engine to twenty-three variables), and a turn strip with round, health, AP and the construct's intent.

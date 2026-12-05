@@ -328,6 +328,17 @@ class InfrastructureTests(RoseTest):
 
 
 class TacticalTests(RoseTest):
+    def test_attack_before_engage_is_refused_without_engaging_anything(self):
+        threat = self.c['threat'] = dict(name='waiting construct', id='threat', health=30, defense=12,
+                                         attack=11, damage=7, state='watchful', intent='guarding salvage',
+                                         lore='Generated test fixture.', resolved=False, local_pos=[1, 0])
+        with self.assertRaises(ValueError):
+            self.act('attack', '')
+        self.assertEqual(threat['state'], 'watchful', 'Combat opens through Engage, not a free strike')
+        self.assertFalse((self.c['scene'].get('encounter') or {}).get('active', False))
+        self.act('engage', '')
+        self.assertTrue(self.c['scene']['encounter']['active'])
+
     def test_combat_and_exploration_share_the_same_scene_tiles(self):
         same_tiles = self.c['scene']['tiles'].copy()
         tiles = {k:{f:v for f,v in tile.items() if f != 'material_state'} for k,tile in copy.deepcopy(same_tiles).items()}
