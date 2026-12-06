@@ -183,8 +183,10 @@ def cross(w, p, destination, engine, consume=True, at_point=None):
     if c.get('threat') and not c['threat']['resolved'] and c['threat']['health'] > 0:
         stop(p, 'encounter', 'A hostile construct interrupted your journey. Resolve it in the local field, then resume or redirect.')
         nav['mode'] = 'local'
-        tactical.begin(w, c, p, engine)
-        engine.emit(w, nav['reason'], 'encounter', p['pos'][:])
+        # One live encounter holds the clock; a busy world leaves this construct waiting.
+        if not tactical.any_active(w):
+            tactical.begin(w, c, p, engine)
+            engine.emit(w, nav['reason'], 'encounter', p['pos'][:])
     elif hazard(p):
         stop(p, 'needs', hazard(p))
     elif not p['route'] and nav['point'] == nav['target']:

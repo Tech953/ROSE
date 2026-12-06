@@ -1,5 +1,6 @@
 # Unreleased
 
+- Keep one live encounter in the world: engaging while another is unresolved is refused with that reason on the control, and a crossing into a hostile sector leaves its construct waiting instead of opening a second fight, so closing the only encounter advances the ecological cycle again.
 - Release every participant's combat stance when an encounter closes, and clear a stale overwatch or guard when the next one begins: a watcher who withdrew or whose ally ended the fight no longer keeps a blocked Overwatch control and a free charge-free shot in the following encounter.
 - Remove the unused pre-AP combat handler in `combat.py`: every combat action already resolves in `tactical.py`, and the duplicate could only have struck without initiative or action points and left a construct marked engaged with no live encounter.
 - Turn both sides toward each other when an encounter begins, with the construct facing the player who started it, so an unset facing or a different first player cannot grant a free rear attack on the opening strike.

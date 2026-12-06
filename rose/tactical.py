@@ -33,7 +33,8 @@ def availability(w, c, p, engine):
         if not reason:
             if op == 'engage':
                 reason = ('This encounter is already active.' if enc.get('active') else
-                          'No unresolved hostile construct is present.' if not t or t['resolved'] or t['health'] <= 0 else '')
+                          'No unresolved hostile construct is present.' if not t or t['resolved'] or t['health'] <= 0 else
+                          'Another encounter is already in progress.' if any_active(w) else '')
             elif op == 'end_turn':
                 reason = ('No encounter is active.' if not enc.get('active') else
                           'Only the current player or host can advance this turn.' if enc['current'] != p['id'] and p['id'] != w['host'] else '')
@@ -248,6 +249,7 @@ def begin(w, c, p, engine):
     t = c.get('threat')
     engine.require(t and not t['resolved'] and t['health'] > 0, 'No unresolved hostile construct is present in this scene.')
     engine.require(not p['remote'], 'Lower the remote apparatus before engaging.')
+    engine.require(not any_active(w), 'Another encounter is already in progress; resolve it before engaging here.')
     scene.sync(w, c, engine)
     humans = [a for a in w['players'] if a['pos'] == p['pos'] and not a['remote'] and a['health'] > 0]
     allies = [a for a in w['actors'] if a.get('owner') in {h['id'] for h in humans} and [a['x'], a['y']] == p['pos']

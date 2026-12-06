@@ -87,6 +87,19 @@ class TravelTests(unittest.TestCase):
         before=copy.deepcopy(self.p['overworld'])
         self.assertFalse(nav.advance(self.w,self.p,world));self.assertEqual(self.p['overworld'],before)
 
+    def test_crossing_into_a_threat_waits_while_another_encounter_is_live(self):
+        busy = world.visit(self.w, -12, 3)
+        busy['scene']['encounter'] = {'active': True}
+        cell = world.visit(self.w, -9, 3)
+        cell['threat'] = dict(id='threat', name='test construct', health=30, defense=12, attack=11,
+                              damage=7, state='watchful', intent='guarding salvage', lore='test fixture',
+                              resolved=False)
+        nav.cross(self.w, self.p, [-9, 3], world)
+        self.assertEqual(self.p['pos'], [-9, 3])
+        self.assertEqual(self.p['overworld']['status'], 'encounter')
+        self.assertFalse(tactical.active(cell), 'A busy world leaves the construct waiting')
+        self.assertEqual(cell['threat']['state'], 'watchful')
+
     def test_route_can_resume_after_resolving_an_encounter(self):
         cell=world.visit(self.w,-9,3)
         cell['threat']=dict(id='threat',name='test construct',health=30,defense=12,attack=11,

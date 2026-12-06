@@ -564,6 +564,56 @@ class TacticalTests(RoseTest):
         self.assertEqual(self.p['local_guard'], 0)
         self.assertTrue(tactical.availability(self.w, self.c, self.p, world)['overwatch']['allowed'])
 
+    def _guest_in_neighbour_sector(self):
+        x, y = self.p['pos']
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            if self.w.get('layout') != 'atlas' or geography.info(x + dx, y + dy)['passable']:
+                cell = world.visit(self.w, x + dx, y + dy)
+                break
+        else:
+            self.fail('No passable neighbouring sector is available')
+        cell.update(threat=None, landmark=None)
+        guest = world.add_player(self.w, 'Second', 'NanoClad Scout')
+        guest['pos'] = [cell['x'], cell['y']]
+        world.snapshot(self.w, guest)
+        guest['local']['pos'] = [0, 0]
+        return guest, cell
+
+    def test_a_second_encounter_is_refused_while_one_is_live(self):
+        live = self.battle(pos=(1, 0))
+        guest, cell = self._guest_in_neighbour_sector()
+        threat = cell['threat'] = dict(name='test reclamation construct', id='threat', health=60,
+                                       defense=12, attack=11, damage=7, state='watchful',
+                                       intent='guarding salvage', lore='Generated test fixture.',
+                                       resolved=False, local_pos=[1, 0])
+        tick = self.w['tick']
+        with self.assertRaises(ValueError):
+            world.act(self.w, guest, dict(action='engage', target=''))
+        self.assertTrue(live['active'], 'The live encounter keeps the field')
+        self.assertFalse((cell['scene'].get('encounter') or {}).get('active', False))
+        self.assertEqual(threat['state'], 'watchful', 'The second construct is never engaged')
+        self.assertEqual(self.w['tick'], tick, 'The live encounter still holds the clock')
+        self.assertEqual(tactical.availability(self.w, cell, guest, world)['engage']['reason'],
+                         'Another encounter is already in progress.')
+
+    def test_a_closed_encounter_releases_the_world_for_the_next_one(self):
+        live = self.battle(pos=(1, 0))
+        guest, cell = self._guest_in_neighbour_sector()
+        cell['threat'] = dict(name='test reclamation construct', id='threat', health=60,
+                              defense=12, attack=11, damage=7, state='watchful',
+                              intent='guarding salvage', lore='Generated test fixture.',
+                              resolved=False, local_pos=[1, 0])
+        before = self.w['tick']
+        self.act('parley', '')
+        self.assertFalse(live['active'])
+        self.assertEqual(self.w['tick'], before + 1, 'Closing the only live encounter advances the cycle')
+        world.act(self.w, guest, dict(action='engage', target=''))
+        self.assertTrue(tactical.active(cell), 'The second encounter opens once the first closes')
+        self.assertEqual(cell['threat']['state'], 'engaged')
+        tactical.close(self.w, cell, 'truce', world, guest)
+        self.assertFalse(tactical.active(cell))
+        self.assertEqual(self.w['tick'], before + 2, 'The second close advances its own cycle')
+
     def test_a_shot_breaks_adjacent_stone_cover_into_rubble(self):
         self.equip_crystallin()
         self.battle(pos=(2, 0))
