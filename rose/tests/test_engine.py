@@ -1625,6 +1625,88 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(before['scene']['combat'], self.call('state')['scene']['combat'])
         self.call('act', text='end turn')
 
+    def _encounter_state(self, w):
+        """The saved encounter fields a reload must preserve and a continuation must resolve identically."""
+        c = world.local(w, w['players'][0])
+        enc, threat = c['scene']['encounter'], c['threat']
+        return dict(order=list(enc['order']), index=enc['index'], current=enc['current'],
+                    round=enc['round'], participants=list(enc['participants']), humans=list(enc['humans']),
+                    ap=dict(enc['ap']), initiative=dict(enc['initiative']), withdrawn=list(enc['withdrawn']),
+                    trail=copy.deepcopy(threat.get('trail')), pose_serial=threat.get('pose_serial'),
+                    facing=threat.get('facing'),
+                    stances={a['id']: (a.get('local_guard'), a.get('local_overwatch'))
+                             for a in [*w['players'], *w['actors']] if a['id'] in enc['participants']})
+
+    def _mid_turn_world(self):
+        """Two players in one spawn scene, with a live encounter whose saved turn can be placed anywhere."""
+        self.call('start')
+        self.call('join', name='Guest', build='NanoClad Scout')
+        w = server.fetch(self.h['code'])
+        host, guest = w['players'][0], w['players'][1]
+        world.snapshot(w, host)
+        guest['pos'] = host['pos'][:]
+        world.snapshot(w, guest)
+        c = world.local(w, host)
+        tiles = c['scene']['tiles']
+        taken = {tuple(pos) for pos in scene.occupied(w, c, guest['id'])} | {tuple(host['local']['pos'])}
+        spot = next((pos for pos in sorted(hx.disk(c['scene']['radius']), key=hx.key)
+                     if hx.distance(pos, host['local']['pos']) and tiles[hx.key(pos)]['passable']
+                     and tuple(pos) not in taken), None)
+        self.assertIsNotNone(spot, 'The spawn scene leaves a free hex beside the host')
+        guest['local']['pos'] = list(spot)
+        c['threat'] = dict(name='mid-turn construct', id='threat', health=40, defense=12, attack=11,
+                           damage=7, state='watchful', intent='guarding salvage', lore='Generated fixture.',
+                           resolved=False, local_pos=[2, 0], trail=[[3, 0], [2, 0]], pose_serial=5, facing=2)
+        world.act(w, host, dict(action='engage', target=''))
+        self.assertTrue(tactical.any_active(w), 'The fixture opens one live encounter')
+        return w, host, guest, c
+
+    def _reload_encounter(self, w):
+        """Save, read the world back from the database, and keep an unserialised copy as the control."""
+        server.save(w)
+        before = self._encounter_state(w)
+        control = copy.deepcopy(w)
+        server.DB.close()
+        server.init_db(self.db)
+        loaded = server.fetch(self.h['code'])
+        self.assertEqual(self._encounter_state(loaded), before,
+                         'Reload preserves the mid-turn encounter fields')
+        return loaded, control, before
+
+    def test_saved_construct_turn_reloads_and_continues_identically(self):
+        w, host, guest, c = self._mid_turn_world()
+        enc = c['scene']['encounter']
+        enc.update(order=['threat', guest['id'], host['id']], index=0, current='threat', round=2)
+        enc['ap'] = {'threat': 6, guest['id']: 5, host['id']: 9}
+        enc['initiative'] = {'threat': 7, guest['id']: 10, host['id']: 12}
+        host['local_guard'], guest['local_guard'] = 2, 1
+        c['threat'].update(trail=[[3, 0], [2, 0]], pose_serial=5, facing=2)
+        loaded, control, before = self._reload_encounter(w)
+        tactical.run_ai(loaded, world.local(loaded, loaded['players'][0]), world)
+        tactical.run_ai(control, world.local(control, control['players'][0]), world)
+        after = self._encounter_state(loaded)
+        self.assertEqual(after, self._encounter_state(control),
+                         'A construct turn resumed after reload resolves exactly as the uninterrupted turn')
+        self.assertNotEqual(after, before, 'The resumed construct turn is not a no-op')
+
+    def test_saved_guest_turn_reloads_and_continues_identically(self):
+        w, host, guest, c = self._mid_turn_world()
+        enc = c['scene']['encounter']
+        enc.update(order=[guest['id'], 'threat', host['id']], index=0, current=guest['id'], round=3)
+        enc['ap'] = {guest['id']: 5, 'threat': 6, host['id']: 8}
+        enc['initiative'] = {guest['id']: 12, 'threat': 8, host['id']: 9}
+        host['local_guard'], guest['local_guard'] = 2, 1
+        c['threat'].update(trail=[[3, 0], [2, 0]], pose_serial=6, facing=1)
+        loaded, control, before = self._reload_encounter(w)
+        loaded_guest = next(p for p in loaded['players'] if p['id'] == guest['id'])
+        control_guest = next(p for p in control['players'] if p['id'] == guest['id'])
+        world.act(loaded, loaded_guest, dict(action='end_turn', target=''))
+        world.act(control, control_guest, dict(action='end_turn', target=''))
+        after = self._encounter_state(loaded)
+        self.assertEqual(after, self._encounter_state(control),
+                         'A guest turn resumed after reload resolves exactly as the uninterrupted turn')
+        self.assertNotEqual(after, before, 'The resumed guest turn is not a no-op')
+
     def test_reload_settles_two_live_encounters_into_the_earliest_sector(self):
         self.call('start')
         w = server.fetch(self.h['code'])
