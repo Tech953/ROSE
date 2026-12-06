@@ -495,6 +495,118 @@ class TacticalTests(RoseTest):
         with self.assertRaises(ValueError):
             self.act('engage', '')
 
+    def _close_base(self, players=1):
+        w = world.new_world('close-paths')
+        p = world.add_player(w, 'Beck', 'NanoClad Scout')
+        w.update(code='CLOSEPATH', started=True)
+        world.snapshot(w, p)
+        fighters = [p]
+        if players > 1:
+            guest = world.add_player(w, 'Second', 'NanoClad Scout')
+            guest['pos'] = p['pos'][:]
+            world.snapshot(w, guest)
+            fighters.append(guest)
+        return w, p, fighters, world.local(w, p)
+
+    def _engage_close(self, w, p, c, pos):
+        c['threat'] = dict(name='close-path construct', id='threat', health=60, defense=12, attack=11,
+                           damage=7, state='watchful', intent='guarding salvage', lore='Generated fixture.',
+                           resolved=False, local_pos=list(pos))
+        with patch('world.tactical.run_ai'):
+            world.act(w, p, dict(action='engage', target=''))
+        return c['scene']['encounter']
+
+    def _assert_close_path(self, w, c, fighters, before_tick, outcome, state, resolved):
+        enc = c['scene']['encounter']
+        self.assertFalse(enc['active'])
+        self.assertFalse(tactical.active(c))
+        self.assertEqual(enc['outcome'], outcome)
+        self.assertIsNone(enc['current'])
+        self.assertEqual(c['threat']['state'], state)
+        self.assertEqual(c['threat']['resolved'], resolved)
+        self.assertEqual(w['tick'], before_tick + 1, f'{outcome} close advances exactly one shared cycle')
+        for fighter in fighters:
+            self.assertEqual((fighter['local_guard'], fighter['local_overwatch']), (0, False),
+                             f"{outcome} releases {fighter['name']}'s stance")
+
+    def test_close_path_matrix_asserts_outcome_stances_threat_and_clock(self):
+        with self.subTest(path='last human downed'):
+            w, p, fighters, c = self._close_base()
+            enc = self._engage_close(w, p, c, (1, 0))
+            p.update(health=5, local_guard=2)
+            enc.update(order=['threat', p['id']], index=0, current='threat', round=2)
+            enc['ap'] = {'threat': 6, p['id']: 8}
+            before = w['tick']
+            with patch('world.secrets.randbelow', return_value=0):
+                tactical.run_ai(w, c, world)
+            self.assertEqual(p['health'], 40, 'The downed player is recovered to the field station')
+            self.assertIn('impact strain', p['injuries'])
+            self.assertEqual(enc['withdrawn'], [p['id']])
+            self._assert_close_path(w, c, fighters, before, 'withdrawn', 'watchful', False)
+
+        with self.subTest(path='all players withdrawing'):
+            w, p, fighters, c = self._close_base(players=2)
+            guest = fighters[1]
+            radius = c['scene']['radius']
+            free = {tuple(pos) for pos in scene.occupied(w, c, guest['id'])}
+            outer = [pos for pos in sorted(hx.disk(radius), key=hx.key)
+                     if hx.distance(pos) == radius - 1 and pos != [2, 0]
+                     and c['scene']['tiles'][hx.key(pos)]['passable'] and tuple(pos) not in free]
+            self.assertGreaterEqual(len(outer), 2, 'Two free outer-ring hexes are available')
+            p['local']['pos'], guest['local']['pos'] = list(outer[0]), list(outer[1])
+            enc = self._engage_close(w, p, c, (2, 0))
+            enc.update(order=[p['id'], guest['id'], 'threat'], index=0, current=p['id'], round=2)
+            enc['ap'] = {p['id']: 8, guest['id']: 8, 'threat': 6}
+            p.update(local_guard=2, local_overwatch=True)
+            guest['local_guard'] = 2
+            before = w['tick']
+            world.act(w, p, dict(action='flee', target=''))
+            self.assertTrue(enc['active'], 'One withdrawing player leaves the other in the encounter')
+            self.assertEqual(enc['current'], guest['id'])
+            self.assertEqual(w['tick'], before, 'An earlier withdrawal does not close or advance the clock')
+            guest.update(local_guard=2, local_overwatch=True)
+            self.assertEqual((p['local_guard'], p['local_overwatch']), (2, True))
+            self.assertEqual((guest['local_guard'], guest['local_overwatch']), (2, True))
+            world.act(w, guest, dict(action='flee', target=''))
+            self.assertEqual(enc['withdrawn'], [p['id'], guest['id']])
+            self._assert_close_path(w, c, fighters, before, 'withdrawn', 'watchful', False)
+
+        with self.subTest(path='parley truce'):
+            w, p, fighters, c = self._close_base()
+            enc = self._engage_close(w, p, c, (1, 0))
+            enc.update(order=[p['id'], 'threat'], index=0, current=p['id'], round=2)
+            enc['ap'] = {p['id']: 8, 'threat': 6}
+            p.update(local_guard=2, local_overwatch=True)
+            before = w['tick']
+            world.act(w, p, dict(action='parley', target=''))
+            self._assert_close_path(w, c, fighters, before, 'truce', 'truce', True)
+
+        with self.subTest(path='disable'):
+            w, p, fighters, c = self._close_base()
+            enc = self._engage_close(w, p, c, (1, 0))
+            c['threat']['health'] = 1
+            enc.update(order=[p['id'], 'threat'], index=0, current=p['id'], round=2)
+            enc['ap'] = {p['id']: 8, 'threat': 6}
+            p.update(local_guard=2, local_overwatch=True)
+            before = w['tick']
+            world.act(w, p, dict(action='attack', target=''))
+            self.assertEqual(c['threat']['health'], 0)
+            self.assertTrue(c['threat']['cache_paid'], 'A disabled construct pays its cache once')
+            self._assert_close_path(w, c, fighters, before, 'disabled', 'disabled', True)
+
+        with self.subTest(path='paused host close'):
+            w, p, fighters, c = self._close_base()
+            enc = self._engage_close(w, p, c, (1, 0))
+            p.update(local_guard=2, local_overwatch=True)
+            w['paused'] = True
+            with self.assertRaisesRegex(ValueError, 'paused'):
+                world.act(w, p, dict(action='end_turn', target=''))
+            before = w['tick']
+            # Ordinary actions are refused while paused, so the close path itself is exercised.
+            tactical.close(w, c, 'truce', world)
+            self.assertTrue(w['paused'], 'Closing does not resume a paused clock')
+            self._assert_close_path(w, c, fighters, before, 'truce', 'truce', True)
+
     def test_withdrawal_requires_an_outer_hex(self):
         self.battle()
         with self.assertRaises(ValueError):
