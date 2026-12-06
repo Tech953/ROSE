@@ -1,3 +1,13 @@
+# Settling legacy multi-encounter saves — validation (5 December 2026)
+
+A world saved before the one-encounter guard could reload with two live encounters and keep the skipped-cycle bug alive. Loading now settles that state deterministically: `tactical.settle()` sorts active encounters by cell coordinate, keeps the one in the lowest `(x, y)` sector, and sets every other one aside. A set-aside encounter closes as `suspended` with no current turn, its participants' `local_guard` and `local_overwatch` are released, its unresolved construct returns to `watchful`, and one scene change records the settlement. `server.fetch()` runs it after the companion and fauna defaults, so every load of a saved world settles before any action, join or pulse sees the state.
+
+The earliest sector is kept because it is the stable, reproducible choice across identical saves, and because all of the encounters are equally stale: nothing in the save records which one started first. A legacy save that holds a single live encounter is untouched.
+
+`python3 -m unittest discover -s tests` passes **529 tests in 37.470 seconds**. `PersistenceTests.test_reload_settles_two_live_encounters_into_the_earliest_sector` starts a world, opens the host's encounter in the spawn cell, hand-builds the second legacy encounter in a neighbouring sector for a guest with guard and overwatch set and its construct already engaged, saves and fetches the world, and checks that the earliest encounter is still active while the later one is inactive and `suspended`, its construct is `watchful`, the guest's stances are cleared, exactly one encounter is live, and engaging in the set-aside sector is refused. Removing `tactical.settle(w)` from `server.fetch()` fails that test (`True is not false`), and `server.py` was restored byte-identically afterwards.
+
+No interface file changed, so the browser flows were not rerun; the settled record was checked through the engine and `server.fetch()`, not in a rendered field.
+
 # One live encounter per world — validation (5 December 2026)
 
 `tactical.begin()` now refuses to open an encounter while any other cell already holds a live one, and `availability()` reports *Another encounter is already in progress* on the Engage control instead of offering it. `navigation.cross()` leaves an interrupting construct waiting without starting combat when another encounter holds the clock, so a crossing player is not left moved and then rejected. With one encounter per world, the close of the only live fight runs its ecological cycle again instead of `world.tick()` returning early because a second fight elsewhere holds the clock.

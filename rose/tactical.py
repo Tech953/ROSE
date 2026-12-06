@@ -213,6 +213,27 @@ def receipt(w, c, actor, action, outcome, roll=''):
     enc['receipts'] = enc['receipts'][-40:]
 
 
+def release_stance(w, enc):
+    """Every stance an encounter owned returns to its default, withdrawn watchers included."""
+    for a in [*w['players'], *w['actors']]:
+        if a.get('id') in enc.get('participants', []):
+            a['local_guard'] = 0
+            a['local_overwatch'] = False
+
+
+def settle(w):
+    """Older saves can hold several live encounters. Keep the earliest sector's and set the rest aside."""
+    live = sorted(((c['x'], c['y']), c) for c in w['cells'].values() if active(c))
+    for _, c in live[1:]:
+        enc = c['scene']['encounter']
+        enc.update(active=False, outcome='suspended', current=None)
+        release_stance(w, enc)
+        t = c.get('threat')
+        if t and not t.get('resolved'):
+            t['state'] = 'watchful'
+        scene.event(w, c, 'A second live encounter from an earlier save was set aside on load; this construct waits, watchful.')
+
+
 def close(w, c, outcome, engine, beneficiary=None):
     enc = c['scene']['encounter']
     if not enc or not enc['active']:
@@ -221,10 +242,7 @@ def close(w, c, outcome, engine, beneficiary=None):
     enc['outcome'] = outcome
     enc['current'] = None
     # Close releases each participant's stance, including a watcher who already withdrew.
-    for a in [*w['players'], *w['actors']]:
-        if a.get('id') in enc.get('participants', []):
-            a['local_guard'] = 0
-            a['local_overwatch'] = False
+    release_stance(w, enc)
     t = c['threat']
     t['state'] = {'disabled': 'disabled', 'truce': 'truce'}.get(outcome, 'watchful')
     if outcome in {'disabled', 'truce'}:

@@ -1517,6 +1517,45 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(before['scene']['combat'], self.call('state')['scene']['combat'])
         self.call('act', text='end turn')
 
+    def test_reload_settles_two_live_encounters_into_the_earliest_sector(self):
+        self.call('start')
+        w = server.fetch(self.h['code'])
+        host = w['players'][0]
+        world.snapshot(w, host)
+        here = world.local(w, host)
+        here['threat'] = dict(name='saved first construct', id='threat', health=60, defense=12, attack=11,
+                              damage=7, state='watchful', intent='guarding', lore='Generated fixture.',
+                              resolved=False, local_pos=[1, 0])
+        world.act(w, host, dict(action='engage', target=''))
+        self.assertTrue(tactical.active(here))
+        guest = world.add_player(w, 'Guest', 'NanoClad Scout')
+        guest['pos'] = [here['x'] + 1, here['y']]
+        world.snapshot(w, guest)
+        guest['local']['pos'] = [0, 0]
+        second = world.local(w, guest)
+        second['threat'] = dict(name='saved second construct', id='threat', health=30, defense=12, attack=11,
+                                damage=7, state='engaged', intent='guarding', lore='Generated fixture.',
+                                resolved=False, local_pos=[1, 0])
+        second['scene']['encounter'] = dict(active=True, round=2, order=[guest['id'], 'threat'], index=0,
+                                            current=guest['id'], participants=[guest['id']], humans=[guest['id']],
+                                            withdrawn=[], ap={guest['id']: 4, 'threat': 6}, log=[], outcome=None)
+        guest['local_guard'] = 2
+        guest['local_overwatch'] = True
+        server.save(w)
+        loaded = server.fetch(self.h['code'])
+        kept = loaded['cells'][world.key(here['x'], here['y'])]
+        dropped = loaded['cells'][world.key(second['x'], second['y'])]
+        guest = next(p for p in loaded['players'] if p['id'] == guest['id'])
+        self.assertTrue(tactical.active(kept), 'The earliest sector keeps the live encounter')
+        self.assertFalse(tactical.active(dropped), 'The later encounter is set aside')
+        self.assertEqual(dropped['scene']['encounter']['outcome'], 'suspended')
+        self.assertEqual(dropped['threat']['state'], 'watchful', 'Its construct returns to its ordinary watch')
+        self.assertEqual((guest['local_guard'], guest['local_overwatch']), (0, False),
+                         "A set-aside encounter releases its participants' stances")
+        self.assertEqual(sum(tactical.active(c) for c in loaded['cells'].values()), 1)
+        with self.assertRaises(ValueError):
+            world.act(loaded, guest, dict(action='engage', target=''))
+
     def test_host_can_advance_a_waiting_guest_turn_without_guest_need_cost(self):
         guest = self.call('join', name='Guest', build='NanoClad Scout')
         self.call('start')

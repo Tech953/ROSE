@@ -47,6 +47,7 @@ def fetch(code):
     w=json.loads(row[0]);world.require(w.get('game')=='Rose' and w.get('engine_schema')==1,'This is not a Rose engine save. Use a separate Rose database.');adventure.init(w)
     for c in w['cells'].values():c.setdefault('fauna',3)
     companions.ensure_world(w)
+    tactical.settle(w)
     return w
 def identify(w,token):
     world.require(isinstance(token,str),'Invalid session.')
