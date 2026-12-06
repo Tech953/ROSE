@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import random
 import sys
 import tempfile
 import unittest
@@ -526,6 +527,96 @@ class TacticalTests(RoseTest):
         candidates = [('east', 6, 0), ('south', 5, 1)]
         self.assertEqual(tactical.retreat(cell, player, candidates, world), ('east', 6, 0),
                          'No exit is farther than standing still, so the listed order decides')
+
+    def test_encounter_invariants_hold_through_a_two_player_action_fuzz(self):
+        """One live encounter, engaged constructs only while live, and one cycle per close, under mixed actions."""
+        self.act('goto', '-8,3')
+        self.act('enter_location', '')
+        guest = world.add_player(self.w, 'Second', 'NanoClad Scout')
+        guest['pos'] = [self.c['x'], self.c['y']]
+        world.snapshot(self.w, guest)
+        radius, threat_hex, host_hex = self.c['scene']['radius'], [4, 0], [5, 0]
+        # Both players stand on the outer ring beside the construct, so attack, guard and flee are all reachable.
+        free = {tuple(pos) for pos in scene.occupied(self.w, self.c, guest['id'])}
+        outer = [pos for pos in sorted(hx.disk(radius), key=hx.key)
+                 if hx.distance(pos) == radius - 1 and hx.distance(pos, threat_hex) == 1
+                 and pos != host_hex and self.c['scene']['tiles'][hx.key(pos)]['passable'] and tuple(pos) not in free]
+        self.assertTrue(outer, 'The edge scene offers an outer hex beside the construct')
+        guest_hex = outer[0]
+        fighters = {self.p['id']: self.p, guest['id']: guest}
+        hexes = {self.p['id']: host_hex, guest['id']: guest_hex}
+        turns = [self.p, guest]
+
+        def fresh_construct():
+            return dict(name='invariant construct', id='threat', health=400, defense=12, attack=11, damage=7,
+                        state='watchful', intent='guarding salvage', lore='Generated invariant fixture.',
+                        resolved=False, local_pos=list(threat_hex))
+
+        def reset_cycle():
+            for identity, fighter in fighters.items():
+                fighter.update(pos=[self.c['x'], self.c['y']], health=100, energy=100, remote=False,
+                               route=[], destination=None)
+                world.snapshot(self.w, fighter)
+                fighter['local']['pos'] = list(hexes[identity])
+            self.c['threat'] = fresh_construct()
+
+        def verify():
+            live = [cell for cell in self.w['cells'].values() if tactical.active(cell)]
+            engaged = [cell for cell in self.w['cells'].values()
+                       if cell.get('threat') and cell['threat'].get('state') == 'engaged']
+            self.assertLessEqual(len(live), 1, 'Only one encounter may be live in the world')
+            self.assertEqual({id(cell) for cell in live}, {id(cell) for cell in engaged},
+                             'A construct is engaged exactly while its encounter is live')
+            for cell in live:
+                self.assertFalse(cell['threat'].get('resolved'), 'A resolved construct cannot hold a live encounter')
+
+        closes = []
+        real_close = tactical.close
+
+        def observed_close(w, c, outcome, engine, beneficiary=None):
+            before = w['tick']
+            real_close(w, c, outcome, engine, beneficiary)
+            closes.append((outcome, w['tick'] - before))
+
+        tactical.close = observed_close
+        self.addCleanup(setattr, tactical, 'close', real_close)
+        rng = random.Random('rose-encounter-fuzz')
+        seen = {op: 0 for op in ('engage', 'attack', 'guard', 'flee', 'end_turn')}
+        cycle = 0
+        for _ in range(32):
+            if not tactical.any_active(self.w):
+                reset_cycle()
+                before_tick, before_closes = self.w['tick'], len(closes)
+                world.act(self.w, turns[cycle % 2], dict(action='engage', target=''))
+                cycle += 1
+                label = 'engage'
+                seen['engage'] += 1
+                self.assertTrue(tactical.any_active(self.w), 'Engaging opens the encounter under test')
+            else:
+                cell = next(cell for cell in self.w['cells'].values() if tactical.active(cell))
+                enc = cell['scene']['encounter']
+                self.assertIn(enc['current'], fighters, 'Play stops on a living player turn')
+                fighter = fighters[enc['current']]
+                allowed = tactical.availability(self.w, cell, fighter, world)
+                choices = [op for op in ('attack', 'guard', 'flee', 'end_turn') if allowed[op]['allowed']]
+                self.assertTrue(choices, 'The current participant always has End Turn available')
+                # Bias toward withdrawal so the fuzz reaches close as well as attacks and guard.
+                op = rng.choice(choices + ['flee', 'flee'])
+                if op not in choices:
+                    op = 'end_turn' if 'end_turn' in choices else choices[0]
+                before_tick, before_closes = self.w['tick'], len(closes)
+                world.act(self.w, fighter, dict(action=op, target=''))
+                label = op
+                seen[op] += 1
+            verify()
+            self.assertEqual(self.w['tick'] - before_tick, len(closes) - before_closes,
+                             f'{label} advanced the clock by more than its closes')
+            for outcome, delta in closes:
+                self.assertEqual(delta, 1, f'{outcome} close advanced {delta} cycles instead of one')
+        self.assertTrue(all(seen.values()), f'The fuzz exercises every listed action: {seen}')
+        self.assertTrue(closes, 'The fuzz exercises at least one close')
+        self.assertIn('withdrawn', [outcome for outcome, _ in closes],
+                      'Two sequential withdrawals close the encounter')
 
     def test_overwatch_reserves_a_charge_and_fires_on_the_construct_turn(self):
         self.equip_crystallin()
