@@ -1,5 +1,6 @@
 # Unreleased
 
+- Choose the withdrawal sector that leaves the construct farthest behind: flee scores each passable exit by the hex distance from the construct to the boundary hex the player would step through, keeps the engine's direction order for ties, and uses the first listed candidate when no exit is farther than standing still, instead of always crossing through the first candidate.
 - Settle a legacy save that held more than one live encounter on load: the encounter in the lowest-coordinate sector resumes, and every other one closes as suspended, returns its construct to watchful and releases its participants' guard and overwatch stances, so an older save cannot keep the skipped-cycle bug alive.
 - Keep one live encounter in the world: engaging while another is unresolved is refused with that reason on the control, and a crossing into a hostile sector leaves its construct waiting instead of opening a second fight, so closing the only encounter advances the ecological cycle again.
 - Release every participant's combat stance when an encounter closes, and clear a stale overwatch or guard when the next one begins: a watcher who withdrew or whose ally ended the fight no longer keeps a blocked Overwatch control and a free charge-free shot in the following encounter.

@@ -118,7 +118,7 @@ The host can advance a waiting guest turn if that guest disconnects; this does n
 
 Disconnect cancels further local walking steps and discards late interface responses. A step or action already submitted can complete on the host; reconnect shows that authoritative saved result. The interface never retries a time-consuming action automatically. A saved overworld journey can continue while its room remains active.
 
-Disengagement requires an outer hex and a successful crossing check, then moves to a physical neighboring survey sector. Disabled constructs pay their bounded salvage cache once; a negotiated truce pays no cache. At zero player health the field-station recovery rule retains inventory and recorded injuries. This prototype has no permadeath, player-versus-player combat or civilian targeting.
+Disengagement requires an outer hex and a successful crossing check, then moves to the passable neighboring survey sector whose boundary hex is farthest from the construct; tied exits keep the engine's direction order, and the first listed candidate is used when no exit is farther than standing still. Disabled constructs pay their bounded salvage cache once; a negotiated truce pays no cache. At zero player health the field-station recovery rule retains inventory and recorded injuries. This prototype has no permadeath, player-versus-player combat or civilian targeting.
 
 ## Engine configuration and reusable generation
 

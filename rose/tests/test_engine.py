@@ -510,6 +510,23 @@ class TacticalTests(RoseTest):
         self.assertFalse(self.c['scene']['encounter']['active'])
         self.assertIsNone(world.snapshot(self.w,self.p)['atlas']['navigation']['target'])
 
+    def test_edge_withdrawal_chooses_the_farthest_passable_exit(self):
+        self.act('goto', '-8,3')
+        self.act('enter_location', '')
+        self.p['local']['pos'] = [5, 0]
+        self.battle(pos=(2, 0))
+        before = self.p['pos'][:]
+        self.act('flee', '')
+        self.assertEqual(self.p['pos'], [before[0] + 1, before[1]],
+                         'Withdraw east, away from a construct to the west instead of the first listed sector')
+
+    def test_retreat_falls_back_to_the_first_candidate_when_no_exit_is_farther(self):
+        cell = dict(threat=dict(local_pos=[7, 0]))
+        player = dict(local=dict(pos=[5, 0]))
+        candidates = [('east', 6, 0), ('south', 5, 1)]
+        self.assertEqual(tactical.retreat(cell, player, candidates, world), ('east', 6, 0),
+                         'No exit is farther than standing still, so the listed order decides')
+
     def test_overwatch_reserves_a_charge_and_fires_on_the_construct_turn(self):
         self.equip_crystallin()
         enc = self.battle(pos=(2, 0))

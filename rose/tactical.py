@@ -99,6 +99,21 @@ def subjects(w, c, enc):
     return live
 
 
+def retreat(c, p, candidates, engine):
+    """The passable exit hex farthest from the construct; the first candidate when no exit is farther."""
+    px, py = p['local']['pos']
+    construct = c['threat']['local_pos']
+    standing = hx.distance(construct, [px, py])
+    scored = []
+    for direction, x, y in candidates:
+        dx, dy = engine.DIRS[direction]
+        scored.append((hx.distance(construct, [px + dx, py + dy]), direction, x, y))
+    best = max(score for score, *_ in scored)
+    if best <= standing:
+        return candidates[0]
+    return next((direction, x, y) for score, direction, x, y in scored if score == best)
+
+
 def log(w, c, text):
     scene.event(w, c, text)
     enc = c['scene']['encounter']
@@ -660,7 +675,7 @@ def handle(w, p, intent, raw, engine):
             spend(w, c, p, rules['move_ap'], engine)
             ok, mechanics = engine.check(w, p, 'body', 11, 'transversal', dict(action='flee'))
             if ok:
-                direction, x, y = candidates[0]
+                direction, x, y = retreat(c, p, candidates, engine)
                 enc['withdrawn'].append(p['id'])
                 engine.visit(w, x, y)
                 p['pos'], p['route'], p['destination'] = [x, y], [], None
