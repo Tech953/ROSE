@@ -1555,6 +1555,13 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(sum(tactical.active(c) for c in loaded['cells'].values()), 1)
         with self.assertRaises(ValueError):
             world.act(loaded, guest, dict(action='engage', target=''))
+        tick = loaded['tick']
+        tactical.close(loaded, kept, 'truce', world)
+        self.assertFalse(tactical.any_active(loaded))
+        self.assertEqual(loaded['tick'], tick + 1, 'Closing the kept encounter still advances one cycle')
+        world.act(loaded, guest, dict(action='engage', target=''))
+        self.assertTrue(tactical.active(dropped), 'The set-aside sector is free to engage once the kept fight closes')
+        self.assertEqual(loaded['tick'], tick + 1, 'Engaging does not advance the world clock')
 
     def test_host_can_advance_a_waiting_guest_turn_without_guest_need_cost(self):
         guest = self.call('join', name='Guest', build='NanoClad Scout')
