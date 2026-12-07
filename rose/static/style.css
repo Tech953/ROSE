@@ -62,3 +62,27 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 @media(max-width:760px){.launcher-grid{grid-template-columns:1fr}.launcher-card button{width:100%;align-self:stretch}#launcher-invite{flex-direction:column;align-items:flex-start;gap:12px}#launcher-qr{order:0;margin-left:0}#launcher-qr svg{width:148px;height:148px}}
 
 .field-preview{font-size:10px;line-height:1.7;color:#e8c99b;white-space:pre-line;margin:8px 0;padding:8px 10px;border-left:2px solid #8f9d83;background:#0d1713cc;overflow-wrap:anywhere}.field-preview[hidden]{display:none}#field-receipt{font-size:9px;line-height:1.6;overflow-wrap:anywhere}
+
+/* Local Rose-survey trace and export. */
+.trace-page .header-right a{color:var(--second);font-size:10px;letter-spacing:.6px}
+.trace-intro{max-width:900px;padding-top:0;margin:34px 0 0}
+.trace-intro h1{font-size:clamp(34px,4.4vw,58px);letter-spacing:-2px;margin-bottom:16px}
+.trace-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:34px;margin:34px 0 20px;align-items:start}
+.trace-tools{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0}
+.trace-tools button{font-size:10px;padding:8px 10px;background:transparent}
+.trace-tools button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.trace-side{border-left:1px solid var(--edge);padding-left:24px}
+.trace-side section{padding-bottom:22px;margin-bottom:22px;border-bottom:1px solid var(--edge)}
+.trace-side section:last-child{border-bottom:0}
+.trace-side label{font-size:10px;margin-bottom:12px}
+.trace-side input,.trace-side select,.trace-side textarea{padding:8px;font-size:11px}
+.trace-side textarea{min-height:70px}
+.trace-side .quick{margin:10px 0}
+.trace-side .quick button{font-size:9px;padding:7px 9px}
+#trace-status{min-height:3em;white-space:pre-line;overflow-wrap:anywhere}
+#trace-status[data-error="true"],#trace-error:not(:empty){color:#ffd0b8}
+#trace-error:not(:empty){padding:12px;border:1px solid #caa08c;background:#271a18;margin:20px 0;white-space:pre-line}
+#trace-feature-note{min-height:2.4em;overflow-wrap:anywhere}
+#trace-canvas{cursor:crosshair}
+@media(max-width:1000px){.trace-layout{grid-template-columns:minmax(0,1fr) 300px;gap:24px}.trace-side{padding-left:18px}}
+@media(max-width:760px){.trace-layout{grid-template-columns:1fr}.trace-side{border-left:0;padding-left:0;border-top:1px solid var(--edge);padding-top:24px}}

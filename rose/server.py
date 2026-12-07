@@ -19,6 +19,7 @@ import characters
 import adventure
 import companions
 import engine
+import geography
 import scene
 import tactical
 import navigation
@@ -229,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
         files['/particulate.js']=('particulate.js','text/javascript; charset=utf-8')
         files['/lighting-signatures.json']=('lighting-signatures.json','application/json')
         files['/survey.js']=('survey.js','text/javascript; charset=utf-8')
+        files['/survey-trace.html']=('survey-trace.html','text/html; charset=utf-8')
+        files['/survey-trace.js']=('survey-trace.js','text/javascript; charset=utf-8')
         files['/projects.js']=('projects.js','text/javascript; charset=utf-8')
         files['/join-qr.js']=('join-qr.js','text/javascript; charset=utf-8')
         files['/project-templates-guide.txt']=('../docs/PROJECT-CREATION-TEMPLATES.md','text/plain; charset=utf-8')
@@ -261,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(code)!=8 or any(char not in ROOM_CODE for char in code):return self.reply(404,dict(error='Not found'))
             return self.reply(200,(ROOT/'static'/'index.html').read_bytes(),'text/html; charset=utf-8')
         if self.path=='/catalog':return self.reply(200,dict(builds=characters.ROLES,characters=characters.catalog(),help=world.HELP,engine=engine.catalog()))
+        if self.path=='/survey-approaches.json':return self.reply(200,[dict(id=key,name=landmark['name']) for key,landmark in geography.LANDMARKS.items()])
         if self.path not in files:return self.reply(404,dict(error='Not found'))
         name,mime=files[self.path];self.reply(200,(ROOT/'static'/name).read_bytes(),mime)
     def do_POST(self):

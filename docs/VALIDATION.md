@@ -1,3 +1,13 @@
+# Rose-survey trace and export — validation (7 December 2026)
+
+Adds the first bounded drawing-to-map slice: a local continental trace/export page at `/survey-trace.html`, a `Rose-survey` v1 document with a Python validator in `rose/survey.py`, and a CLI in `rose/tools/survey.py`. The page loads the supplied photograph and converts the existing nineteen-feature schema 1 survey into v1 in browser memory. Select, polygon, point, four-corner calibration, feature metadata, delete, import and validated export are present. Exporting creates no route, destination, turn or saved-world change.
+
+`python3 -m unittest discover -s tests -p 'test_survey.py'` passes **10 tests in 1.393 seconds**: all nineteen supplied features preserve their geometry, confidence, descriptions and two approach links through conversion and a JSON round trip; the format bounds reject forged fields, bad geometry, non-normalized points, unknown approaches, a metric transform and escaping or directory drawing URLs; the CLI converts and rejects; the host serves the page, script, approach register and main-page link; the page provides every element the script reads; and unregistered Python source stays unserved. `node tests/ui-survey-trace.cjs` passes the browser-side validator and legacy conversion without a browser.
+
+The complete Python suite on this Windows host ran **541 tests with 22 skipped** and reported two failures and twelve errors in unrelated areas of the existing suite: `test_art_direction` and `test_biomes` read reference text through the platform's cp1252 default, `test_monoliths` needs Pillow, and several SQLite tests hit Windows file locks while removing temporary databases. The ten new tests passed within that run.
+
+The page's pointer tracing, canvas paint, file import and download were checked through the module and the page/script element contract, not a full browser session or a click-through of the canvas. Layout and pointer behaviour remain unverified.
+
 # Withdrawal direction — validation (6 December 2026)
 
 Disengagement previously always crossed through `candidates[0]`, the first passable compass direction in the engine's order, which could move a player sideways or straight toward the construct. `tactical.retreat()` now scores each passable exit by the hex distance between the construct and the boundary hex the player would step through (the player's local hex shifted one step in that compass direction), crosses through the farthest, keeps the engine's direction order for equal scores, and falls back to `candidates[0]` when no exit is farther than standing still. The outer-hex requirement, crossing check, AP cost and sector movement are unchanged.
