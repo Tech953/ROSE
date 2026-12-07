@@ -571,6 +571,36 @@ class TacticalTests(RoseTest):
             self.assertEqual(enc['withdrawn'], [p['id'], guest['id']])
             self._assert_close_path(w, c, fighters, before, 'withdrawn', 'watchful', False)
 
+        with self.subTest(path='failed withdrawal'):
+            w, p, fighters, c = self._close_base()
+            radius = c['scene']['radius']
+            free = {tuple(pos) for pos in scene.occupied(w, c, p['id'])}
+            outer = [pos for pos in sorted(hx.disk(radius), key=hx.key)
+                     if hx.distance(pos) == radius - 1 and pos != [2, 0]
+                     and c['scene']['tiles'][hx.key(pos)]['passable'] and tuple(pos) not in free]
+            self.assertTrue(outer, 'An outer hex is available for the withdrawal attempt')
+            p['local']['pos'] = list(outer[0])
+            enc = self._engage_close(w, p, c, (2, 0))
+            enc.update(order=[p['id'], 'threat'], index=0, current=p['id'], round=2)
+            enc['ap'] = {p['id']: 8, 'threat': 6}
+            p.update(local_guard=2, local_overwatch=True)
+            before, before_pos, before_state = w['tick'], p['pos'][:], c['threat']['state']
+            with patch('world.secrets.randbelow', return_value=0):
+                result = world.act(w, p, dict(action='flee', target=''))
+            self.assertIn('does not open', result['text'], 'The withdrawal is refused rather than completed')
+            self.assertTrue(enc['active'], 'A refused withdrawal leaves the encounter live')
+            self.assertTrue(tactical.active(c))
+            self.assertEqual(enc['current'], p['id'], 'A refused withdrawal does not pass the turn')
+            self.assertEqual(enc['withdrawn'], [], 'Nobody is recorded as withdrawn')
+            self.assertIsNone(enc['outcome'])
+            self.assertEqual(enc['ap'][p['id']], 7, 'The refused attempt spends its movement AP')
+            self.assertEqual(w['tick'], before, 'A refused withdrawal does not advance the clock')
+            self.assertEqual(p['pos'], before_pos, 'A refused withdrawal does not cross sectors')
+            self.assertEqual((p['local_guard'], p['local_overwatch']), (2, True),
+                             'A refused withdrawal keeps the stance')
+            self.assertEqual(c['threat']['state'], before_state, 'A refused withdrawal keeps the threat state')
+            self.assertFalse(c['threat']['resolved'])
+
         with self.subTest(path='parley truce'):
             w, p, fighters, c = self._close_base()
             enc = self._engage_close(w, p, c, (1, 0))
