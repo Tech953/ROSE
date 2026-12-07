@@ -601,6 +601,39 @@ class TacticalTests(RoseTest):
             self.assertEqual(c['threat']['state'], before_state, 'A refused withdrawal keeps the threat state')
             self.assertFalse(c['threat']['resolved'])
 
+        with self.subTest(path='ally left behind'):
+            # The close resolves inside the withdrawal, before ordinary routing follows a companion,
+            # so the living ally is still standing in the encounter scene when it is released.
+            w, p, fighters, c = self._close_base()
+            ally = w['actors'][0]
+            world.act(w, p, dict(action='recruit', target=ally['id']))
+            ally.update(health=100, energy=100, attitude=100)
+            radius = c['scene']['radius']
+            free = {tuple(pos) for pos in scene.occupied(w, c, p['id'])}
+            outer = [pos for pos in sorted(hx.disk(radius), key=hx.key)
+                     if hx.distance(pos) == radius - 1 and pos != [2, 0]
+                     and c['scene']['tiles'][hx.key(pos)]['passable'] and tuple(pos) not in free]
+            self.assertTrue(outer, 'An outer hex is available for the withdrawal')
+            p['local']['pos'] = list(outer[0])
+            enc = self._engage_close(w, p, c, (2, 0))
+            self.assertIn(ally['id'], enc['participants'], 'The living companion joins the encounter')
+            enc.update(order=[p['id'], ally['id'], 'threat'], index=0, current=p['id'], round=2)
+            enc['ap'] = {p['id']: 8, ally['id']: 6, 'threat': 6}
+            p.update(local_guard=2, local_overwatch=True)
+            ally.update(local_guard=2, local_overwatch=True)
+            before, before_here = w['tick'], [ally['x'], ally['y']]
+            result = tactical.handle(w, p, dict(action='flee', target=''), '', world)
+            self.assertIn('disengage', result['text'], 'The withdrawal succeeds')
+            self.assertEqual(sum(abs(a - b) for a, b in zip(before_here, p['pos'])), 1,
+                             'The player crosses into one neighbouring sector')
+            self.assertNotEqual(p['pos'], before_here)
+            self.assertEqual(enc['withdrawn'], [p['id']], 'Only the player is recorded as withdrawn')
+            self.assertNotIn(ally['id'], enc['withdrawn'])
+            self.assertEqual([ally['x'], ally['y']], before_here, 'The living companion stays in the scene')
+            self.assertEqual([ally['x'], ally['y']], [c['x'], c['y']])
+            self.assertEqual(ally['health'], 100, 'The withdrawal leaves the companion unharmed')
+            self._assert_close_path(w, c, [p, ally], before, 'withdrawn', 'watchful', False)
+
         with self.subTest(path='parley truce'):
             w, p, fighters, c = self._close_base()
             enc = self._engage_close(w, p, c, (1, 0))
