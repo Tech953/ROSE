@@ -291,6 +291,7 @@ window.RoseSurveyTrace=(()=>{
  }
  function exportDocument(){
   if(!doc){message('The survey is still loading.',true);return;}
+  if(pending.length||cornerDraft.length){message('Finish or cancel the pending trace before export; it is not in the survey yet.',true);return;}
   try{
    const output=check(doc,approachIds);
    download(output);
@@ -301,6 +302,7 @@ window.RoseSurveyTrace=(()=>{
   if(!sourceLegacy){message('The supplied survey is not available.',true);return;}
   try{
    doc=fromLegacy(sourceLegacy,approachIds);selectedId=doc.features[0]?.id||null;
+   pending=[];cornerDraft=[];mode='select';applyMode();
    syncDocumentForm();syncFeatureForm();resizeSurface();loadDrawing();draw();
    message('Reloaded the supplied survey. Unimported edits were discarded.',false);
   }catch(error){message(error.message,true);}
