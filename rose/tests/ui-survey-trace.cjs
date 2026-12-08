@@ -23,13 +23,8 @@ assert.equal(document.features.filter(feature => feature.geometry === 'point').l
 assert.equal(document.features.filter(feature => feature.approach_landmark).length, 2);
 assert.deepEqual(Trace.check(JSON.parse(JSON.stringify(document)), approaches), document);
 
-assert.equal(Trace.slug('ENACT HILLS', 1), 'enact-hills');
-assert.equal(Trace.slug('red>gate<', 2), 'red-gate');
-assert.equal(Trace.slug('   ', 3), 'trace-3');
 assert.deepEqual(Array.from(Trace.pointFrom({left: 10, top: 20, width: 100, height: 200}, 60, 120)), [0.5, 0.5]);
 assert.equal(Trace.pointFrom({left: 0, top: 0, width: 0, height: 200}, 10, 10), null);
-assert.deepEqual(Array.from(Trace.pixelFrom({left: 0, top: 0, width: 100, height: 200}, 50, 100,
-  {width: 1000, height: 2000})), [500, 1000]);
 
 function copy() {
   return JSON.parse(JSON.stringify(document));

@@ -120,21 +120,13 @@ window.RoseSurveyTrace=(()=>{
    drawing:{url:raw.source_image.url,width:raw.source_image.width,height:raw.source_image.height,paper_corners:raw.source_image.paper_corners},
    coordinates:raw.coordinates,scale:raw.scale,travel:raw.travel,features:raw.features},approaches);
  }
- function slug(value,index){
-  const base=String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
-  return base||'trace-'+index;
- }
  function pointFrom(rect,clientX,clientY){
   if(!rect||!rect.width||!rect.height)return null;
   const x=Math.min(1,Math.max(0,(clientX-rect.left)/rect.width)),y=Math.min(1,Math.max(0,(clientY-rect.top)/rect.height));
   return [Math.round(x*1e5)/1e5,Math.round(y*1e5)/1e5];
  }
- function pixelFrom(rect,clientX,clientY,drawing){
-  const point=pointFrom(rect,clientX,clientY);
-  return point?[Math.round(point[0]*drawing.width),Math.round(point[1]*drawing.height)]:null;
- }
 
- let doc=null,approaches=[],approachIds=[],sourceLegacy=null,selectedId=null,mode='select',pending=[],cornerDraft=[],image=null,imageReady=false;
+ let doc=null,approaches=[],approachIds=[],sourceLegacy=null,selectedId=null,mode='select',pending=[],cornerDraft=[],image=null,imageReady=false,imageUrl='',loadStamp=0;
  const selected=()=>doc?.features.find(feature=>feature.id===selectedId)||null;
  const message=(value,error)=>{const node=get('trace-status');node.textContent=value;node.dataset.error=String(!!error);};
  const MODE_NOTES={select:'Select a feature by clicking one of its vertices.',polygon:'Click three or more vertices, then CLOSE POLYGON.',point:'Click one point to add it.',corners:'Click the four paper corners in order; they outline the printed page.'};
@@ -275,14 +267,16 @@ window.RoseSurveyTrace=(()=>{
    if(feature.kind!=='anchor'){delete feature.approach_landmark;get('trace-approach').value='';}
    get('trace-approach-row').hidden=feature.kind!=='anchor';
   }
-  syncFeatureOptions();draw();
+  draw();
  }
  function loadDrawing(){
   if(!doc)return;
-  imageReady=false;image=new Image();
-  image.onload=()=>{imageReady=true;draw();};
-  image.onerror=()=>{imageReady=false;draw();message('The drawing at '+doc.drawing.url+' could not be loaded. Geometry remains editable; check the local URL.',true);};
-  image.src=doc.drawing.url;
+  if(imageReady&&imageUrl===doc.drawing.url){draw();return;}
+  const url=doc.drawing.url,next=new Image();
+  image=next;imageReady=false;imageUrl=url;
+  next.onload=()=>{if(next!==image)return;imageReady=true;draw();};
+  next.onerror=()=>{if(next!==image)return;imageReady=false;draw();message('The drawing at '+url+' could not be loaded. Geometry remains editable; check the local URL.',true);};
+  next.src=url;
  }
  function download(output){
   const blob=new Blob([JSON.stringify(output,null,2)+'\n'],{type:'application/json'}),objectUrl=window.URL.createObjectURL(blob),link=window.document.createElement('a');
@@ -290,33 +284,38 @@ window.RoseSurveyTrace=(()=>{
   setTimeout(()=>window.URL.revokeObjectURL(objectUrl),1000);
  }
  function exportDocument(){
-  if(!doc){message('The survey is still loading.',true);return;}
-  if(pending.length||cornerDraft.length){message('Finish or cancel the pending trace before export; it is not in the survey yet.',true);return;}
   try{
+   if(!doc)throw Error('The survey is still loading.');
+   if(pending.length||cornerDraft.length)throw Error('Finish or cancel the pending trace before export; it is not in the survey yet.');
    const output=check(doc,approachIds);
    download(output);
    message(`Validated and exported ${output.features.length} features. No route, destination or world save was changed.`,false);
   }catch(error){message(error.message,true);}
  }
+ function loadDocument(next){
+  loadStamp++;
+  doc=next;selectedId=doc.features[0]?.id||null;pending=[];cornerDraft=[];mode='select';
+  get('trace-pointer').textContent='MOVE / NO POINT';
+  applyMode();syncDocumentForm();syncFeatureForm();resizeSurface();loadDrawing();draw();
+ }
  function resetDocument(){
   if(!sourceLegacy){message('The supplied survey is not available.',true);return;}
   try{
-   doc=fromLegacy(sourceLegacy,approachIds);selectedId=doc.features[0]?.id||null;
-   pending=[];cornerDraft=[];mode='select';applyMode();
-   syncDocumentForm();syncFeatureForm();resizeSurface();loadDrawing();draw();
+   loadDocument(fromLegacy(sourceLegacy,approachIds));
    message('Reloaded the supplied survey. Unimported edits were discarded.',false);
   }catch(error){message(error.message,true);}
  }
  async function importDocument(event){
   const file=event.target.files?.[0];
   if(!file)return;
+  const stamp=loadStamp;
   try{
    if(file.size>IMPORT_BYTES)throw Error('Imported surveys are limited to 1 MiB.');
    const next=check(JSON.parse(await file.text()),approachIds);
-   doc=next;selectedId=doc.features[0]?.id||null;pending=[];cornerDraft=[];mode='select';applyMode();
-   syncDocumentForm();syncFeatureForm();resizeSurface();loadDrawing();draw();
+   if(stamp!==loadStamp)return;
+   loadDocument(next);
    message(`Imported ${doc.features.length} validated features. Nothing is saved on the host.`,false);
-  }catch(error){message('Import rejected: '+error.message,true);}
+  }catch(error){if(stamp===loadStamp)message('Import rejected: '+error.message,true);}
   finally{event.target.value='';}
  }
  function bind(){
@@ -324,8 +323,8 @@ window.RoseSurveyTrace=(()=>{
   get('trace-close').onclick=closePolygon;get('trace-undo').onclick=undoVertex;get('trace-cancel').onclick=cancelTrace;get('trace-delete').onclick=removeFeature;
   get('trace-export').onclick=exportDocument;get('trace-reset').onclick=resetDocument;get('trace-import').onchange=importDocument;
   get('trace-feature').onchange=()=>{selectedId=get('trace-feature').value;syncFeatureForm();draw();};
-  get('trace-name').oninput=()=>updateSelected({name:get('trace-name').value});
-  get('trace-kind').onchange=()=>updateSelected({kind:get('trace-kind').value});
+  get('trace-name').oninput=()=>{updateSelected({name:get('trace-name').value});syncFeatureOptions();};
+  get('trace-kind').onchange=()=>{updateSelected({kind:get('trace-kind').value});syncFeatureOptions();};
   get('trace-confidence').oninput=()=>updateSelected({confidence:get('trace-confidence').value});
   get('trace-description').oninput=()=>updateSelected({description:get('trace-description').value});
   get('trace-aliases').oninput=()=>{const feature=selected(),aliases=get('trace-aliases').value.split(',').map(alias=>alias.trim()).filter(Boolean);if(!feature)return;if(aliases.length)feature.aliases=aliases;else delete feature.aliases;};
@@ -366,13 +365,12 @@ window.RoseSurveyTrace=(()=>{
    ]);
    if(!Array.isArray(register)||!register.every(item=>item&&typeof item.id==='string'&&typeof item.name==='string'))throw Error('The approach register is invalid.');
    approaches=register.map(item=>[item.name,item.id]);approachIds=register.map(item=>item.id);sourceLegacy=legacy;
-   doc=fromLegacy(legacy,approachIds);selectedId=doc.features[0]?.id||null;
    options(get('trace-approach'),[['No established approach',''],...approaches]);
    options(get('trace-kind'),KINDS.map(kind=>[kind.toUpperCase(),kind]),'forest');
-   bind();syncDocumentForm();syncFeatureForm();resizeSurface();loadDrawing();applyMode();draw();
+   bind();loadDocument(fromLegacy(legacy,approachIds));
    message(`Loaded the supplied survey: ${doc.features.length} features. Edits stay in this page until you export them.`,false);
   }catch(error){get('trace-error').textContent=error.message;}
  }
  if(typeof window.addEventListener==='function')window.addEventListener('DOMContentLoaded',init);
- return {check,fromLegacy,slug,pointFrom,pixelFrom,init,get data(){return doc;}};
+ return {check,fromLegacy,pointFrom};
 })();
