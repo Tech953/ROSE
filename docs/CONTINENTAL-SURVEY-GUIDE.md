@@ -113,7 +113,7 @@ Nothing is uploaded and nothing is written to the host. Exporting a survey creat
 | `features[].approach_landmark` | Optional, anchors only, and must name an existing playable landmark. |
 | `features[].aliases` | Optional list of at most eight non-empty strings, 1–80 characters each, without duplicates. |
 
-Unknown fields are refused at every level, so a forged `route`, `permissions` or `inventory` field is never silently dropped. The browser performs the same checks before export and import; `rose/survey.py` is the authoritative validator.
+Unknown fields are refused at every level, so a forged `route`, `permissions` or `inventory` field is never silently dropped. One browser module, `rose/static/survey-format.js`, performs these v1 checks for both the game panel and the trace page before import or export; each page loads it before its own script. `rose/survey.py` is the authoritative validator.
 
 ## Command line
 
@@ -133,4 +133,4 @@ python3 -m unittest discover -s tests -p 'test_survey.py'
 node tests/ui-survey-trace.cjs && node tests/ui-survey-import.cjs
 ```
 
-`test_survey.py` covers the conversion of the supplied drawing, JSON round trips, every format bound, forged fields, the CLI, the served page, script and approach register, the trace page/script contract, the game page/script contract, the game import limits and the 4 MiB file refusal. `ui-survey-trace.cjs` loads the browser module without a browser and checks the same validation and legacy conversion. `ui-survey-import.cjs` loads a real exported document, checks the 4 MiB and 200-feature limits, checks that a refused file leaves the current map in place, checks that an approach-bearing import waits for the landmark register, and checks that imported `red_gate` and `enact-hills` links never reach the route callback. The modelled checks do not exercise the file picker, canvas pointer input or a full browser layout.
+`test_survey.py` covers the conversion of the supplied drawing, JSON round trips, every format bound, forged fields, the CLI, the served page, scripts and approach register, the trace page/script contract, the game page/script contract, the game import limits, the 4 MiB file refusal, and the shared format module's order on both pages. `ui-survey-trace.cjs` loads the shared format module and the trace module without a browser, checks the same validation and legacy conversion, and asserts that the trace uses the shared check. `ui-survey-import.cjs` loads a real exported document, checks the 4 MiB and 200-feature limits, checks that a refused file leaves the current map in place, checks that an approach-bearing import waits for the landmark register, and checks that imported `red_gate` and `enact-hills` links never reach the route callback. The modelled checks do not exercise the file picker, canvas pointer input or a full browser layout. Run the two `.cjs` checks with Node, or with the bundled Bun runtime when Node is not installed.

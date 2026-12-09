@@ -8,9 +8,12 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const context = {window: {}, console};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(root, 'static', 'survey-trace.js'), 'utf8'), context, {filename: 'survey-trace.js'});
+for (const file of ['survey-format.js', 'survey-trace.js']) {
+  vm.runInContext(fs.readFileSync(path.join(root, 'static', file), 'utf8'), context, {filename: file});
+}
 const Trace = context.window.RoseSurveyTrace;
 assert.ok(Trace, 'The trace module is published on window.');
+assert.equal(Trace.check, context.window.RoseSurveyFormat.check, 'The trace page uses the shared validator.');
 const legacy = JSON.parse(fs.readFileSync(path.join(root, 'static', 'continental-survey.json'), 'utf8'));
 const approaches = ['foothills', 'red_gate'];
 const document = Trace.fromLegacy(legacy, approaches);

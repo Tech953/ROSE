@@ -202,9 +202,27 @@ class SurveyGameImportTests(unittest.TestCase):
 
     def test_game_import_keeps_the_four_mib_and_two_hundred_feature_limits(self):
         script = (ROOT / 'static' / 'survey.js').read_text(encoding='utf-8')
+        shared = (ROOT / 'static' / 'survey-format.js').read_text(encoding='utf-8')
         self.assertRegex(script, r'MAX_BYTES\s*=\s*4\s*\*\s*1024\s*\*\s*1024')
-        self.assertRegex(script, r'MAX_FEATURES\s*=\s*200')
-        self.assertRegex(script, r"FORMAT\s*=\s*'Rose-survey'")
+        self.assertRegex(shared, r'MAX_FEATURES\s*=\s*200')
+        self.assertRegex(shared, r"FORMAT\s*=\s*'Rose-survey'")
+
+
+class SurveyFormatModuleTests(unittest.TestCase):
+    def test_one_format_module_is_loaded_before_both_survey_pages(self):
+        source = (ROOT / 'static' / 'survey-format.js').read_text(encoding='utf-8')
+        self.assertIn('window.RoseSurveyFormat', source)
+        tag = '<script src="/survey-format.js" defer></script>'
+        for page_name, script_name in (('index.html', 'survey.js'), ('survey-trace.html', 'survey-trace.js')):
+            page = (ROOT / 'static' / page_name).read_text(encoding='utf-8')
+            self.assertIn(tag, page)
+            self.assertLess(page.index(tag), page.index(f'<script src="/{script_name}"'))
+        for script_name in ('survey.js', 'survey-trace.js'):
+            script = (ROOT / 'static' / script_name).read_text(encoding='utf-8')
+            self.assertIn('window.RoseSurveyFormat', script)
+            for symbol in ('function checkFeature', 'function checkDrawing', 'function checkScale',
+                           'ROOT_KEYS=', 'FEATURE_KEYS=', 'LOCAL_PATH=', 'CONTROL='):
+                self.assertNotIn(symbol, script, f'{script_name} repeats the shared validator: {symbol}')
 
 
 class SurveyTraceHTTPTests(unittest.TestCase):
@@ -233,11 +251,15 @@ class SurveyTraceHTTPTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers['Content-Type'], 'text/html; charset=utf-8')
+            self.assertIn(b'/survey-format.js', body)
             self.assertIn(b'/survey-trace.js', body)
             self.assertIn(b'Rose-survey', body)
         with self.get('/survey-trace.js') as response:
             self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
             self.assertEqual(response.read(), (ROOT / 'static' / 'survey-trace.js').read_bytes())
+        with self.get('/survey-format.js') as response:
+            self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
+            self.assertEqual(response.read(), (ROOT / 'static' / 'survey-format.js').read_bytes())
         with self.get('/survey.js') as response:
             self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
             self.assertEqual(response.read(), (ROOT / 'static' / 'survey.js').read_bytes())

@@ -229,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         files['/terrain.js']=('terrain.js','text/javascript; charset=utf-8')
         files['/particulate.js']=('particulate.js','text/javascript; charset=utf-8')
         files['/lighting-signatures.json']=('lighting-signatures.json','application/json')
+        files['/survey-format.js']=('survey-format.js','text/javascript; charset=utf-8')
         files['/survey.js']=('survey.js','text/javascript; charset=utf-8')
         files['/survey-trace.html']=('survey-trace.html','text/html; charset=utf-8')
         files['/survey-trace.js']=('survey-trace.js','text/javascript; charset=utf-8')

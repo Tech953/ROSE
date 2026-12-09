@@ -16,13 +16,14 @@ function surface(){
  const context={console,document,RoseUI};
  context.window=context;
  vm.createContext(context);
- vm.runInContext(read('survey.js'),context,{filename:'survey.js'});
+ for(const file of ['survey-format.js','survey.js'])vm.runInContext(read(file),context,{filename:file});
+ assert.ok(context.window.RoseSurveyFormat,'The shared format module is published on window');
  return {ids,drawn,context,RoseSurvey:context.window.RoseSurvey};
 }
 function exporter(){
  const context={window:{}};
  vm.createContext(context);
- vm.runInContext(read('survey-trace.js'),context,{filename:'survey-trace.js'});
+ for(const file of ['survey-format.js','survey-trace.js'])vm.runInContext(read(file),context,{filename:file});
  return context.window.RoseSurveyTrace;
 }
 const file=(value,{name='Rose-survey.json',size=Buffer.byteLength(JSON.stringify(value))}={})=>({name,size,text:async()=>JSON.stringify(value)});

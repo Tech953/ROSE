@@ -1,5 +1,6 @@
 # Unreleased
 
+- Use one browser module, `rose/static/survey-format.js`, for Rose-survey v1 validation in the game panel and the trace page; both pages load it before their own script, and the checks, refusals and display-only behavior are unchanged.
 - Pin the whole starting field for the shipped **Balanced survey** project: one reference record covers the 37 × 25 atlas, all 28 landmark routes, public works, local scenes and the starting actors. A test rebuilds the field twice and compares it to a committed fixture; a tool writes or checks the fixture.
 - Add the first drawing-to-map slice: a local continental trace/export page, a validated `Rose-survey` v1 format with a Python validator and CLI, and focused tests. A trace records normalized geometry and provenance only; it creates no route, destination, metric transform or world save.
 - Load an exported `Rose-survey` into the game's continental panel as a display-only map: validate v1 in the browser at 4 MiB and 1–200 features, redraw its geometry and paper contour, and keep every route, destination and saved world unchanged; a rejected file leaves the current map in place.

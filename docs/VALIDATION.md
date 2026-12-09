@@ -1,3 +1,13 @@
+# One shared Rose-survey v1 browser validator — validation (9 December 2026)
+
+Moves the Rose-survey v1 checker out of `rose/static/survey.js` and `rose/static/survey-trace.js` into `rose/static/survey-format.js`. Both pages load that module before their own script. The game panel requires the landmark register before it accepts a link; the trace page validates imports and exports against the served register. Bounds, error messages, normalized geometry, unknown-field refusal, the 4 MiB game file limit, the 1 MiB trace import limit and display-only behavior are unchanged. The host serves the module at `/survey-format.js`; `rose/survey.py` remains authoritative.
+
+`python3 -m unittest discover -s tests -p 'test_survey.py'` passes **14 tests in 1.262 seconds**: the existing 13 plus `SurveyFormatModuleTests`, which requires the module before `survey.js` on `/` and before `survey-trace.js` on `/survey-trace.html`, requires both consumers to name the shared module, and forbids either consumer from defining the validator or its bounds again. The test also checks the served module byte for byte. `tests/ui-survey-trace.cjs` and `tests/ui-survey-import.cjs` pass under the bundled Bun runtime (Node is not installed on this host); the trace check also asserts that `RoseSurveyTrace.check` is the shared function.
+
+A packaged-Chromium load on a temporary host and database opened `/` and `/survey-trace.html`. On `/`, `survey-format.js` loaded before `survey.js`, both `RoseSurveyFormat.check` and `RoseSurvey.load` were functions, and the console had no messages. On the trace page, the shared module loaded before `survey-trace.js`, `RoseSurveyTrace.check` was the same function, the supplied 19-feature survey loaded through the shared converter, and the console had no messages. The network log showed the two scripts, the survey, the approach register and the drawing all return 200.
+
+Not covered: the native file picker, canvas pointer tracing, a full layout review and the complete `ui-smoke --core` flow, which still does not finish on this host under Bun.
+
 # Game Rose-survey import — validation (9 December 2026)
 
 Adds a local import to the continental panel: `rose/static/survey.js` now validates and displays an exported `Rose-survey` v1 document with the authoritative 4 MiB file limit and the 1–200 feature cap. The page draws the normalized geometry and printed-page contour only. An imported document adds no route, selects no destination, spends no turn and changes no saved world; its recorded approach links are shown as not applied and are checked against the served landmark register. A rejected or oversized file leaves the current map in place. The shipped schema 1 survey still loads and keeps its two approach links.
