@@ -24,9 +24,15 @@ Mezzes and the southern expansion described in the commentary remain recorded lo
 
 ## Source and extension
 
-`reference/maps/continental-reference.jpg` retains the supplied photograph. `static/continental-survey.json` stores nineteen normalized feature geometries, confidence, descriptions, scale language and approach links. `static/survey.js` draws the converted view and feature highlighting. The exported `Rose-continental-survey.png` is actual native-canvas output from these records.
+`reference/maps/continental-reference.jpg` retains the supplied photograph. `static/continental-survey.json` stores nineteen normalized feature geometries, confidence, descriptions, scale language and approach links. `static/survey.js` draws the converted view and feature highlighting, and validates a local Rose-survey import for display only. The exported `Rose-continental-survey.png` is actual native-canvas output from these records.
 
 New canonical labels and routes can be assigned to traced features without repainting the source image. An eventual continent-to-world projection needs explicit landmarks, passability and a chosen scale model; it should not infer exact distances from this symbolic photograph.
+
+## Load an exported survey in the game
+
+Open **World Map → Continental Percept / Larger Drawing → Load exported Rose-survey** and choose the `Rose-survey.json` downloaded by the trace page. The browser validates the whole document with the v1 bounds: 4 MiB at most, 1–200 features, normalized geometry, no unknown fields, no metric transform and approach links that exist in the served landmark register. A refused file states its reason and leaves the current map in place. The trace page keeps its smaller 1 MiB import limit; the game import follows the authoritative format limit in `rose/survey.py`.
+
+An imported document replaces the continental view in browser memory only. It adds no route, selects no destination, spends no turn and changes no saved world. Its recorded approach links appear in the feature description as not applied, even when they name an established landmark. The panel draws the normalized geometry and printed-page contour; it does not load or upload the source photograph. Reload the page to restore the supplied drawing.
 
 ## Trace and export the drawing
 
@@ -124,7 +130,7 @@ The conversion preserves all nineteen supplied features, their normalized geomet
 ```sh
 cd rose
 python3 -m unittest discover -s tests -p 'test_survey.py'
-node tests/ui-survey-trace.cjs
+node tests/ui-survey-trace.cjs && node tests/ui-survey-import.cjs
 ```
 
-`test_survey.py` covers the conversion of the supplied drawing, JSON round trips, every format bound, forged fields, the CLI, the served page, script and approach register, and the page/script element contract. `ui-survey-trace.cjs` loads the browser module without a browser and checks the same validation and legacy conversion. The modelled checks do not exercise canvas pointer input or a full browser layout.
+`test_survey.py` covers the conversion of the supplied drawing, JSON round trips, every format bound, forged fields, the CLI, the served page, script and approach register, the trace page/script contract, the game page/script contract, the game import limits and the 4 MiB file refusal. `ui-survey-trace.cjs` loads the browser module without a browser and checks the same validation and legacy conversion. `ui-survey-import.cjs` loads a real exported document, checks the 4 MiB and 200-feature limits, checks that a refused file leaves the current map in place, checks that an approach-bearing import waits for the landmark register, and checks that imported `red_gate` and `enact-hills` links never reach the route callback. The modelled checks do not exercise the file picker, canvas pointer input or a full browser layout.

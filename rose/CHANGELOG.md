@@ -1,5 +1,6 @@
 # Unreleased
 
+- Load an exported `Rose-survey` into the game's continental panel as a display-only map: validate v1 in the browser at 4 MiB and 1–200 features, redraw its geometry and paper contour, and keep every route, destination and saved world unchanged; a rejected file leaves the current map in place.
 - Pin the whole starting field for the shipped balanced-survey project: a reference record covers the atlas grid, all landmark routes, public works, local scenes and starting actors, with a test and a tool to check or update it.
 - Choose the withdrawal sector that leaves the construct farthest behind: flee scores each passable exit by the hex distance from the construct to the boundary hex the player would step through, keeps the engine's direction order for ties, and uses the first listed candidate when no exit is farther than standing still, instead of always crossing through the first candidate.
 - Settle a legacy save that held more than one live encounter on load: the encounter in the lowest-coordinate sector resumes, and every other one closes as suspended, returns its construct to watchful and releases its participants' guard and overwatch stances, so an older save cannot keep the skipped-cycle bug alive.

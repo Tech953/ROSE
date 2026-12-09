@@ -154,6 +154,13 @@ class SurveyFormatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not valid JSON'):
                 survey.load(broken)
 
+    def test_file_loading_refuses_a_file_over_four_mib(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            large = Path(temporary) / 'large.json'
+            large.write_bytes(b' ' * (survey.MAX_BYTES + 1))
+            with self.assertRaisesRegex(ValueError, '4 MiB'):
+                survey.load(large)
+
     def test_cli_converts_and_validates_without_touching_a_world(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / 'Rose-survey.json'
@@ -180,6 +187,24 @@ class SurveyTracePageTests(unittest.TestCase):
         provided = set(re.findall(r'id="([^"]+)"', page))
         self.assertTrue(used)
         self.assertEqual(sorted(used - provided), [])
+
+
+class SurveyGameImportTests(unittest.TestCase):
+    def test_game_page_provides_every_element_the_survey_script_requires(self):
+        script = (ROOT / 'static' / 'survey.js').read_text(encoding='utf-8')
+        page = (ROOT / 'static' / 'index.html').read_text(encoding='utf-8')
+        used = set(re.findall(r"get\('([^']+)'\)", script))
+        provided = set(re.findall(r'id="([^"]+)"', page))
+        self.assertTrue(used)
+        self.assertEqual(sorted(used - provided), [])
+        self.assertIn('id="survey-import"', page)
+        self.assertIn('accept=".json,application/json"', page)
+
+    def test_game_import_keeps_the_four_mib_and_two_hundred_feature_limits(self):
+        script = (ROOT / 'static' / 'survey.js').read_text(encoding='utf-8')
+        self.assertRegex(script, r'MAX_BYTES\s*=\s*4\s*\*\s*1024\s*\*\s*1024')
+        self.assertRegex(script, r'MAX_FEATURES\s*=\s*200')
+        self.assertRegex(script, r"FORMAT\s*=\s*'Rose-survey'")
 
 
 class SurveyTraceHTTPTests(unittest.TestCase):
@@ -213,13 +238,18 @@ class SurveyTraceHTTPTests(unittest.TestCase):
         with self.get('/survey-trace.js') as response:
             self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
             self.assertEqual(response.read(), (ROOT / 'static' / 'survey-trace.js').read_bytes())
+        with self.get('/survey.js') as response:
+            self.assertEqual(response.headers['Content-Type'], 'text/javascript; charset=utf-8')
+            self.assertEqual(response.read(), (ROOT / 'static' / 'survey.js').read_bytes())
         with self.get('/survey-approaches.json') as response:
             register = json.load(response)
         self.assertEqual([entry['id'] for entry in register if entry['id'] in {'foothills', 'red_gate'}],
                          ['foothills', 'red_gate'])
         self.assertTrue(all(entry['name'] for entry in register))
         with self.get('/') as response:
-            self.assertIn(b'/survey-trace.html', response.read())
+            body = response.read()
+            self.assertIn(b'/survey-trace.html', body)
+            self.assertIn(b'id="survey-import"', body)
 
     def test_unregistered_python_source_is_not_served(self):
         with self.assertRaises(urllib.error.HTTPError) as raised:

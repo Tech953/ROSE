@@ -63,6 +63,10 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 
 .field-preview{font-size:10px;line-height:1.7;color:#e8c99b;white-space:pre-line;margin:8px 0;padding:8px 10px;border-left:2px solid #8f9d83;background:#0d1713cc;overflow-wrap:anywhere}.field-preview[hidden]{display:none}#field-receipt{font-size:9px;line-height:1.6;overflow-wrap:anywhere}
 
+/* Rose-survey display and local import. */
+#survey-import-status[data-error="true"]{color:#ffd0b8}
+#survey-import{padding:8px;font-size:10px}
+
 /* Local Rose-survey trace and export. */
 .trace-page .header-right a{color:var(--second);font-size:10px;letter-spacing:.6px}
 .trace-intro{max-width:900px;padding-top:0;margin:34px 0 0}
