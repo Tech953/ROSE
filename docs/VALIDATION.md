@@ -1,3 +1,13 @@
+# Full trace-page exercise in Chromium — validation (9 December 2026)
+
+Exercised the trace page on a temporary host and database in the packaged Chromium at 1440×1000 pixels. The page loaded the supplied 19-feature survey with no console message. A canvas click on a feature vertex selected `central-canopy`; a hit check confirmed the canvas was the top element at that point. ADD POLYGON, three canvas clicks and CLOSE POLYGON added `trace-20` with 3 points. ADD POINT and one canvas click added `trace-21` with 1 point. SET PAPER CORNERS and four canvas clicks set a four-corner page contour. Canvas clicks were dispatched to the element after the same hit check.
+
+VALIDATE AND EXPORT produced a valid Rose-survey v1 document of 14,305 bytes: 21 features, four paper corners, `metric_transform: null`, `application/json`, file name `Rose-survey.json`, and the success message "Validated and exported 21 features. No route, destination or world save was changed." The exact JSON was re-imported through the real file input's change handler: 21 features, 21 options, the title and 1152×1536 drawing size restored, and "Imported 21 validated features. Nothing is saved on the host."
+
+After the import, the layout was checked at 1440, 760 and 390 pixels wide. There was no horizontal overflow. The two-column layout became one column at 760 pixels. The trace buttons fit in one row at 1440 and 760 and wrapped without clipping at 390. The side panel stayed inside the viewport. No runtime or layout problem was found, so no code changed.
+
+The browser's file-save step was suppressed to avoid writing a file; the export blob, MIME type, file name and JSON were captured and re-imported. The native file-picker dialog was not clicked, and `ui-smoke --core` was not run. After the exercise, `python3 -m unittest discover -s tests -p 'test_survey.py'` passes **14 tests in 1.297 seconds**; `tests/ui-survey-trace.cjs` and `tests/ui-survey-import.cjs` pass under the bundled Bun runtime.
+
 # One shared Rose-survey v1 browser validator — validation (9 December 2026)
 
 Moves the Rose-survey v1 checker out of `rose/static/survey.js` and `rose/static/survey-trace.js` into `rose/static/survey-format.js`. Both pages load that module before their own script. The game panel requires the landmark register before it accepts a link; the trace page validates imports and exports against the served register. Bounds, error messages, normalized geometry, unknown-field refusal, the 4 MiB game file limit, the 1 MiB trace import limit and display-only behavior are unchanged. The host serves the module at `/survey-format.js`; `rose/survey.py` remains authoritative.
