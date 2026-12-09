@@ -1,3 +1,13 @@
+# Engine fidelity baseline — validation (9 December 2026)
+
+Adds `rose/fidelity.py`, `rose/tools/fidelity_baseline.py`, `rose/tests/test_fidelity_baseline.py` and `rose/tests/fidelity-baseline.json`. The pinned record is built from the shipped `balanced-survey` project: 925 atlas cells, the spawn and all 28 landmark routes, 29 site records with public works and 127-tile scenes, and the complete starting actor records. The spawn is also the THORNS landmark, so the 29 records cover 28 unique cells. The fixture stores 118 section counts and hashes.
+
+`python3 -m unittest discover -s tests -p 'test_fidelity_baseline.py'` passes **6 tests in 0.797 seconds**. The same project rebuilds an identical record in the same process. The fixture covers all 37 × 25 atlas cells, 28 landmark routes and a 127-tile spawn scene. Two tests mutate a sealed copy of the fixture: a changed grid hash or count names `grid`, and a corrupt overall hash or wrong fixture version is refused. `python3 tools/fidelity_baseline.py` matches 118 sections at overall `sha256 10138666ae31…`, both in the test process and in a separate process.
+
+The drift path was checked on a copy of the fixture: changing the grid count to 1 exits 2 with the fixture-hash line and `grid: changed (pinned 1, current 925)`; replacing the grid hash with zeros exits 2 with the fixture-hash line and `grid: changed [000000000000 -> 8659c0893d84]`. The tool reports each hand-edited fixture as corrupt and still names `grid`. No repository file was changed for those checks, and the temporary copy was removed.
+
+The full Python suite was not rerun for this slice. Not covered: player seats, saves, turns, action resolution and rendered browser output. The record does include generated starting records (actor biographies, landmark descriptions, palettes), so an intended content change moves it.
+
 # Rose-survey trace and export — validation (7 December 2026)
 
 Adds the first bounded drawing-to-map slice: a local continental trace/export page at `/survey-trace.html`, a `Rose-survey` v1 document with a Python validator in `rose/survey.py`, and a CLI in `rose/tools/survey.py`. The page loads the supplied photograph and converts the existing nineteen-feature schema 1 survey into v1 in browser memory. Select, polygon, point, four-corner calibration, feature metadata, delete, import and validated export are present. Exporting creates no route, destination, turn or saved-world change.

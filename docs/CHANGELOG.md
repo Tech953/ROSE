@@ -1,5 +1,6 @@
 # Unreleased
 
+- Pin the whole starting field for the shipped **Balanced survey** project: one reference record covers the 37 × 25 atlas, all 28 landmark routes, public works, local scenes and the starting actors. A test rebuilds the field twice and compares it to a committed fixture; a tool writes or checks the fixture.
 - Add the first drawing-to-map slice: a local continental trace/export page, a validated `Rose-survey` v1 format with a Python validator and CLI, and focused tests. A trace records normalized geometry and provenance only; it creates no route, destination, metric transform or world save.
 - Choose the withdrawal sector that leaves the construct farthest behind: flee scores each passable exit by the hex distance from the construct to the boundary hex the player would step through, keeps the engine's direction order for ties, and uses the first listed candidate when no exit is farther than standing still, instead of always crossing through the first candidate.
 - Settle a legacy save that held more than one live encounter on load: the encounter in the lowest-coordinate sector resumes, and every other one closes as suspended, returns its construct to watchful and releases its participants' guard and overwatch stances, so an older save cannot keep the skipped-cycle bug alive.
