@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rose — Lore Pack</title><link rel="stylesheet" href="/style.css"><script src="/lore-pack.js" defer></script></head>
+<body><div class="scanlines" aria-hidden="true"></div><main>
+<header><a href="/" class="wordmark">ROSE<span>A THIRD FIELD RECORD</span></a><div class="header-right"><span>HOST-STORE / READ-ONLY CLIENTS</span></div></header>
+<div id="error" role="status" aria-live="polite"></div>
+<section id="lore-pack" class="launcher-card">
+<div class="overline">ROSE-LORE-PACK V1</div><h1>Lore Pack</h1>
+<p class="lead">Keep manual lore and JPEG references beside this world’s database. Other computers on this network can read the saved pack. They cannot change it.</p>
+<p class="subtle">One entry can hold text, one JPEG, or both. The host records the file size and SHA-256. It does not read the image or invent lore.</p>
+<form id="lore-form">
+<label>Title<input id="lore-title" maxlength="120" required placeholder="A name for this entry" autocomplete="off"></label>
+<label>Text <span class="subtle">Optional, up to 64 KiB</span><textarea id="lore-text" rows="6"></textarea></label>
+<label>JPEG <span class="subtle">Optional, up to 4 MiB</span><input id="lore-image" type="file" accept="image/jpeg,.jpg,.jpeg"></label>
+<div class="quick"><button id="lore-save" class="primary" type="submit">SAVE ENTRY</button></div>
+</form>
+<p id="lore-status" class="subtle" role="status" aria-live="polite"></p>
+<p class="subtle">A save works only on the host computer. Open this page at localhost on the host to save. A write from another computer on this network is refused.</p>
+<h2>Saved entries</h2>
+<ul id="lore-entries"></ul>
+<p class="subtle"><a href="/">Return to Rose</a></p>
+</section>
+</main></body></html>

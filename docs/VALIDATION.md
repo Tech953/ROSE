@@ -1,3 +1,19 @@
+# Rose lore pack and same-computer write rule — validation (10 December 2026)
+
+Adds `rose/lore_pack.py`, the `Rose-lore-pack` v1 record beside the SQLite database, the read routes `/lore-pack.json` and `/lore-pack/images/img-<8 hex>.jpg`, the loopback-only `POST /lore-pack`, and the `/lore-pack.html` page. The pack holds at most 32 entries, a 1–120 character title, 0–64 KiB of UTF-8 text per entry, one JPEG of at most 4 MiB per entry, 32 MiB of images, and a 6 MiB write body. The host records the file name, byte count and SHA-256; it does not decode or describe the image.
+
+A write is refused with `403` before the body is read unless the TCP client address is a loopback address. The existing same-origin check still applies. Reads stay open to every client that can reach the host.
+
+`python3 -m unittest tests.test_lore_pack tests.test_survey` passes **26 tests in 7.037 seconds**: 12 lore-pack and 14 survey. A discovery run of `test_lore*.py` passes **14 tests in 5.424 seconds**. `tests/ui-lore-pack.cjs` passes under the bundled Bun runtime.
+
+The same-computer test is a real route test. It starts the host on all interfaces, gets the machine's non-loopback IPv4 addresses, reads `/lore-pack.json` over one of those addresses (`200`), then sends a valid same-origin text write to the same address with `Content-Type: application/json` and requires `403` with the host-computer error and unchanged `pack.json` bytes. It also sends a raw LAN request with `Content-Length: 100000000` and no body and requires the same `403`, so a later refactor cannot move the guard after the body read. The test skips only when the machine has no non-loopback IPv4 address. This host has one, so the test did not skip. A separate manual host on `0.0.0.0` returned `200` for a LAN read and `403` for the same valid same-origin LAN write; the pack kept its existing entries.
+
+The refusal path answers with `403` before the body, then discards a small declared body before closing. Without that step, Windows occasionally reset the connection and discarded the refusal. After the change, the LAN test passed **40 consecutive runs**.
+
+The packaged Chromium preview loaded `/lore-pack.html` with a saved JPEG entry: the image request returned `200`, the page showed the title, `160 bytes` and the SHA-256 prefix, and the console had no messages. Entering a title and text and pressing SAVE ENTRY sent `POST /lore-pack` (`201`), reloaded `/lore-pack.json` (`200`), cleared the form, showed the saved confirmation, and added the text entry to the list. The JPEG entry was written through the host route before the page load; the page's native file picker was not clicked.
+
+Not covered: a second physical computer, the page's native file picker, editing or deleting entries, image decoding or dimensions, a full layout review at narrow widths, the complete Python suite, and the complete `ui-smoke --core` flow (which still does not finish on this host under Bun).
+
 # Full trace-page exercise in Chromium — validation (9 December 2026)
 
 Exercised the trace page on a temporary host and database in the packaged Chromium at 1440×1000 pixels. The page loaded the supplied 19-feature survey with no console message. A canvas click on a feature vertex selected `central-canopy`; a hit check confirmed the canvas was the top element at that point. ADD POLYGON, three canvas clicks and CLOSE POLYGON added `trace-20` with 3 points. ADD POINT and one canvas click added `trace-21` with 1 point. SET PAPER CORNERS and four canvas clicks set a four-corner page contour. Canvas clicks were dispatched to the element after the same hit check.

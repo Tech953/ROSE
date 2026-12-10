@@ -24,19 +24,22 @@ import scene
 import tactical
 import navigation
 import visual_references
+import lore_pack
 from narrator import Narrator
 
 ROOT=Path(__file__).resolve().parent
 LOCK=threading.RLock()
 DB=None
+LORE_PACK=None
 NARRATOR=Narrator()
 ACTIVE={}
 PULSE_SECONDS=30
 STOP=threading.Event()
 
 def init_db(path):
-    global DB
+    global DB,LORE_PACK
     DB=sqlite3.connect(path,check_same_thread=False)
+    LORE_PACK=lore_pack.folder(path)
     DB.execute('CREATE TABLE IF NOT EXISTS worlds (code TEXT PRIMARY KEY, state TEXT NOT NULL)');DB.commit()
 def save(w):
     encoded=json.dumps(w)
@@ -234,6 +237,8 @@ class Handler(BaseHTTPRequestHandler):
         files['/survey-trace.html']=('survey-trace.html','text/html; charset=utf-8')
         files['/survey-trace.js']=('survey-trace.js','text/javascript; charset=utf-8')
         files['/projects.js']=('projects.js','text/javascript; charset=utf-8')
+        files['/lore-pack.html']=('lore-pack.html','text/html; charset=utf-8')
+        files['/lore-pack.js']=('lore-pack.js','text/javascript; charset=utf-8')
         files['/join-qr.js']=('join-qr.js','text/javascript; charset=utf-8')
         files['/project-templates-guide.txt']=('../docs/PROJECT-CREATION-TEMPLATES.md','text/plain; charset=utf-8')
         files['/continental-survey.json']=('continental-survey.json','application/json')
@@ -260,6 +265,15 @@ class Handler(BaseHTTPRequestHandler):
         for index,name in enumerate(['CORP-E PRODUCTS.png','CORP-E PRODUCTS pt. 2.png','CODE.png','CODE FINAL.png']):
             files[f'/lore-transport-image-{index}.png']=('../reference/lore-transport/PROTOTYPE IMAGE v2/'+name,'image/png')
         if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses()))
+        if self.path=='/lore-pack.json':
+            if LORE_PACK is None:return self.reply(500,dict(error='The lore pack is not initialized.'))
+            try:return self.reply(200,lore_pack.read(LORE_PACK))
+            except (OSError,ValueError):return self.reply(500,dict(error='The saved lore pack cannot be read.'))
+        if self.path.startswith('/lore-pack/images/'):
+            name=self.path.split('?',1)[0][len('/lore-pack/images/'):]
+            path=lore_pack.image_path(LORE_PACK,name) if LORE_PACK is not None else None
+            if path is None:return self.reply(404,dict(error='Image not found.'))
+            return self.reply(200,path.read_bytes(),'image/jpeg')
         if self.path.startswith('/j/'):
             code=self.path[3:].split('?',1)[0].strip('/').upper()
             if len(code)!=8 or any(char not in ROOM_CODE for char in code):return self.reply(404,dict(error='Not found'))
@@ -268,7 +282,45 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/survey-approaches.json':return self.reply(200,[dict(id=key,name=landmark['name']) for key,landmark in geography.LANDMARKS.items()])
         if self.path not in files:return self.reply(404,dict(error='Not found'))
         name,mime=files[self.path];self.reply(200,(ROOT/'static'/name).read_bytes(),mime)
+    def request_length(self):
+        try:return int(self.headers.get('Content-Length','0'))
+        except (TypeError,ValueError):return 0
+    def drain_body(self,n):
+        # Answer first, then read a small unread body so Windows does not reset the reply.
+        self.connection.settimeout(0.5)
+        try:
+            while n>0:
+                chunk=self.rfile.read(min(n,8192))
+                if not chunk:break
+                n-=len(chunk)
+        except OSError:pass
+    def lore_pack_post(self):
+        try:
+            # The write rule is the client address, not the URL a page used.
+            if not lore_pack.is_loopback(self.client_address[0]):
+                self.reply(403,dict(error=lore_pack.SAME_COMPUTER))
+                n=self.request_length()
+                if 0<n<=65536:self.drain_body(n)
+                return
+            if LORE_PACK is None:return self.reply(500,dict(error='The lore pack is not initialized.'))
+            world.require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required.')
+            n=self.request_length();world.require(0<n<=lore_pack.BODY_MAX,'Request must be at most 6 MiB.')
+            origin=self.headers.get('Origin')
+            if origin:
+                from urllib.parse import urlparse
+                if urlparse(origin).netloc!=self.headers.get('Host'):
+                    self.reply(400,dict(error='Cross-origin actions are not accepted.'))
+                    if n<=65536:self.drain_body(n)
+                    return
+            self.connection.settimeout(10)
+            d=json.loads(self.rfile.read(n));world.require(isinstance(d,dict),'JSON object required.')
+            with LOCK:entry=lore_pack.write_entry(LORE_PACK,d)
+            self.reply(201,dict(entry=entry))
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
+        except Exception:
+            self.reply(500,dict(error='The lore pack could not be saved. The prior pack is retained.'))
     def do_POST(self):
+        if self.path=='/lore-pack':return self.lore_pack_post()
         try:
             world.require(self.path=='/api','Not found.')
             origin=self.headers.get('Origin')
