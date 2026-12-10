@@ -121,6 +121,8 @@ A saved JPEG is shown at the entry width: `#lore-entries img` uses `max-width:10
 
 A 120-character title with no spaces and a 4,096-character text with no spaces also wrap without horizontal scroll at 390 and 320 pixels. The save message wraps the long title too.
 
+Saved text keeps the line breaks and blank lines typed in the text box: `#lore-entries li p` uses `white-space:pre-wrap`. The text still wraps at 390 and 320 pixels, including a 300-character run with no spaces.
+
 ## Tests
 
 `rose/tests/test_lore_pack.py` covers:
@@ -139,7 +141,7 @@ A 120-character title with no spaces and a 4,096-character text with no spaces a
 
 `rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, exact JPEG bytes in the base64 body, the image URL and hash line, an oversized file refused before reading, and the host-computer refusal message.
 
-A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. See `docs/VALIDATION.md`.
+A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. See `docs/VALIDATION.md`.
 
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 

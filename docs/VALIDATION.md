@@ -1,3 +1,13 @@
+# Lore-pack saved line breaks — validation (10 December 2026)
+
+Saved text with two short lines, a blank line, one sentence and a 300-character run with no spaces through the page form on a temporary host and database. The POST body, host response and saved record held the exact text with `\n` line breaks.
+
+Before the fix, the saved record had the line breaks but the page rendered the text with `white-space:normal`, so the browser collapsed them into one block. `#lore-entries li p` now uses `white-space:pre-wrap`; `overflow-wrap:anywhere` still breaks the long run.
+
+After the fix, 23 checks pass at 390 and 320 pixels. The first two lines start on separate rows, the blank row before the sentence is kept, and the long run starts on a new row at the left edge. The 300-character run wraps inside the 245-pixel and 175-pixel text boxes, and the last line follows it. No horizontal scroll or viewport edge crossing occurred, and the console had no error. The saved text is 343 pixels high at 390 and 429 pixels high at 320.
+
+No image was saved in this check. The earlier picker, image-width and long-title checks remain as recorded below.
+
 # Lore-pack long unbroken title and text — validation (10 December 2026)
 
 Saved a 120-character title with no spaces and a 4,096-character text with no spaces through the page form on a temporary host and database. The POST body held the exact title and text, the host returned `201`, and the saved record held both.

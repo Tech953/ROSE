@@ -65,6 +65,7 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 
 /* Host-stored lore entries stay inside the card at narrow widths. */
 #lore-entries,#lore-status{overflow-wrap:anywhere}
+#lore-entries li p{white-space:pre-wrap}
 #lore-entries img{display:block;max-width:100%;height:auto;margin:8px 0}
 
 /* Rose-survey display and local import. */
