@@ -1,3 +1,18 @@
+# Lore-pack native picker and narrow-width check — validation (10 December 2026)
+
+Exercised `/lore-pack.html` in the packaged Chromium against a temporary host at `127.0.0.1:8799` and a temporary database. A real mouse event on the JPEG input opened Chromium's native file chooser. The driver intercepted `Page.fileChooserOpened` and returned `rose/reference/art/continuous-scenery/settlement-reference.jpg` (78,636 bytes) through `DOM.setFileInputFiles`. The input fired one `change` event. The file name then appeared in the input.
+
+A typed title and a real click on SAVE ENTRY sent `POST /lore-pack`. The base64 body decoded byte for byte to the chosen file. The host returned `201`. The record held `bytes: 78636` and SHA-256 `09412b29e85c891e349f41756cd546828c5a587abffae20f88e5a285531726e1`. The page showed the saved image from `/lore-pack/images/img-<id>.jpg`; that request returned `200 image/jpeg`, and the image decoded at 638×480.
+
+The page was measured at 1440, 1024, 760, 390 and 320 pixels wide. No element crossed the left or right viewport edge, the document had no horizontal scroll, and the console had no error or exception. The saved image was 638, 638, 615, 245 and 175 pixels wide at those widths. All 24 checks passed. `tests/ui-lore-pack.cjs` still passes under Bun.
+
+Two defects were found and fixed:
+
+- `#lore-entries img` had no width bound. The 638-pixel image pushed the document to 723 pixels at 390 and 320. Entry images now use `max-width:100%` and `height:auto`, and the entry list uses `overflow-wrap:anywhere`.
+- `.quick button` set `font-size:11px` and `background:transparent` after `.primary`. This matched the SAVE ENTRY button and made dark text on a dark background at every width. The rule now excludes primary buttons (`.quick button:not(.primary)`). The button shows the gold primary background and 15px text at all five widths. The lore-pack page is the only page that puts a primary button in a `.quick` group; the other groups keep their transparent secondary style.
+
+Chromium ran headless, so its native chooser was intercepted before the operating-system dialog appeared. The file was returned through the same chooser event that a dialog uses. The page's earlier text-save and LAN-refusal evidence is unchanged. Not covered: editing or deleting entries, the complete Python suite, and a second physical computer.
+
 # Rose lore pack and same-computer write rule — validation (10 December 2026)
 
 Adds `rose/lore_pack.py`, the `Rose-lore-pack` v1 record beside the SQLite database, the read routes `/lore-pack.json` and `/lore-pack/images/img-<8 hex>.jpg`, the loopback-only `POST /lore-pack`, and the `/lore-pack.html` page. The pack holds at most 32 entries, a 1–120 character title, 0–64 KiB of UTF-8 text per entry, one JPEG of at most 4 MiB per entry, 32 MiB of images, and a 6 MiB write body. The host records the file name, byte count and SHA-256; it does not decode or describe the image.
