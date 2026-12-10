@@ -1,3 +1,13 @@
+# Lore-pack long unbroken title and text — validation (10 December 2026)
+
+Saved a 120-character title with no spaces and a 4,096-character text with no spaces through the page form on a temporary host and database. The POST body held the exact title and text, the host returned `201`, and the saved record held both.
+
+Measured at 390 and 320 pixels wide. Before the fix, the entry title and the entry text wrapped, but the save message repeated the full 120-character title with no wrap rule. Its content was 952 pixels wide in a 285-pixel box at 390 and a 215-pixel box at 320, so the document was 997 pixels wide. `overflow-wrap:anywhere` now applies to `#lore-status` as well as `#lore-entries`.
+
+After the fix, 18 checks pass. At 390 pixels the document is 375 pixels wide; at 320 it is 305. The 120-character title wraps to 177 and 253 pixels high, and the 4,096-character text wraps to 2,851 and 4,009 pixels high. The save message wraps to 133 and 177 pixels high. No element crossed the left or right viewport edge, and the console had no error.
+
+This check saved one text entry and no image. The picker and image-width checks remain as recorded in the earlier record below.
+
 # Lore-pack native picker and narrow-width check — validation (10 December 2026)
 
 Exercised `/lore-pack.html` in the packaged Chromium against a temporary host at `127.0.0.1:8799` and a temporary database. A real mouse event on the JPEG input opened Chromium's native file chooser. The driver intercepted `Page.fileChooserOpened` and returned `rose/reference/art/continuous-scenery/settlement-reference.jpg` (78,636 bytes) through `DOM.setFileInputFiles`. The input fired one `change` event. The file name then appeared in the input.

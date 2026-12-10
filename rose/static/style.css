@@ -64,7 +64,7 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 .field-preview{font-size:10px;line-height:1.7;color:#e8c99b;white-space:pre-line;margin:8px 0;padding:8px 10px;border-left:2px solid #8f9d83;background:#0d1713cc;overflow-wrap:anywhere}.field-preview[hidden]{display:none}#field-receipt{font-size:9px;line-height:1.6;overflow-wrap:anywhere}
 
 /* Host-stored lore entries stay inside the card at narrow widths. */
-#lore-entries{overflow-wrap:anywhere}
+#lore-entries,#lore-status{overflow-wrap:anywhere}
 #lore-entries img{display:block;max-width:100%;height:auto;margin:8px 0}
 
 /* Rose-survey display and local import. */

@@ -119,6 +119,8 @@ A read never writes. A handled failed write leaves the prior pack in place and n
 
 A saved JPEG is shown at the entry width: `#lore-entries img` uses `max-width:100%` and `height:auto`, and the entry text wraps. The page was checked at 1440, 1024, 760, 390 and 320 pixels wide with a saved 78,636-byte JPEG; there was no horizontal scroll and the image scaled down with the card. The save button keeps its gold `.primary` style at every width. The shared quick-action rule now excludes primary buttons, so it cannot make the main action transparent.
 
+A 120-character title with no spaces and a 4,096-character text with no spaces also wrap without horizontal scroll at 390 and 320 pixels. The save message wraps the long title too.
+
 ## Tests
 
 `rose/tests/test_lore_pack.py` covers:
@@ -137,7 +139,7 @@ A saved JPEG is shown at the entry width: `#lore-entries img` uses `max-width:10
 
 `rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, exact JPEG bytes in the base64 body, the image URL and hash line, an oversized file refused before reading, and the host-computer refusal message.
 
-A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. See `docs/VALIDATION.md`.
+A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. See `docs/VALIDATION.md`.
 
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
