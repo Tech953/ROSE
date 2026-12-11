@@ -2,7 +2,7 @@
 
 Adds `.github/workflows/lore-browser-check.yml`. The workflow runs `rose/tests/ui-lore-edit-browser.cjs` on every push and every pull request, and can also be started by hand. It has no path filter, so a change anywhere in the repository runs the check. It checks out the repository, sets up Python 3.12 and Bun 1.4.2, finds the runner's Chromium and sets `ROSE_CHROME`, then runs the check from `rose/`. A failed browser check fails the workflow. Runs of one branch share a concurrency group, so a newer change cancels an older run.
 
-The workflow file parses as YAML with Bun's `Bun.YAML` parser and passes actionlint 1.7.12 with no findings. The check itself still passes locally: **99 checks at 390 and 320 pixels**. This record does not claim a GitHub-hosted run until the first workflow run completes.
+The workflow file parses as YAML with Bun's `Bun.YAML` parser and passes actionlint 1.7.12 with no findings. The check itself still passes locally: **99 checks at 390 and 320 pixels**. GitHub Actions run [48709963820](https://github.com/Tech953/ROSE/actions/runs/48709963820) passed for commit `14ad251` on 11 December 2026. Every step succeeded: checkout, Python 3.12, Bun 1.4.2, Chromium discovery and the browser check. The job took 24 seconds (04:00:20–04:00:44 UTC). The test exits 0 only after every check passes; the local run of the same command printed 99 checks.
 
 Not covered: other browsers, other runner images, replacing a JPEG in place, the full Python suite, the complete `ui-smoke --core` flow, and a second physical machine. The browser check and its manual command are described in [LORE-PACK](LORE-PACK.md).
 
