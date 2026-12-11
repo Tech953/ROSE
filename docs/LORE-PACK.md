@@ -164,6 +164,8 @@ A packaged-Chromium check drives Chromium's native file chooser from a real mous
 
 GitHub Actions runs every committed lore check on every push and every pull request with `.github/workflows/lore-checks.yml`, so a failing host rule, supplied record, page script or layout fails the run without a manual command. The workflow has no path filter and starts three parallel jobs. **Lore pack, supplied record and briefings** runs `python -m unittest discover -s tests -p 'test_lore*.py' -v` on Python 3.12, which covers `test_lore_pack.py`, `test_lore.py`, the supplied record and its briefings. **Lore page script** runs `bun tests/ui-lore-pack.cjs` on Bun 1.4.2. **Edit, image removal and delete** finds the runner's Google Chrome and runs `bun tests/ui-lore-edit-browser.cjs` at 390 and 320 pixels. All commands run from `rose/`. A failure in one job does not stop the other jobs.
 
+The three jobs are required status checks on `main`. A pull request cannot merge while one of them is failing or missing. A direct push to `main` is not blocked, and a repository admin can bypass the rule. If a job name changes, update the required check in the branch protection settings.
+
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
 ## Excluded from this slice

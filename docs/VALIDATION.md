@@ -1,3 +1,15 @@
+# Required lore checks on main — validation (11 December 2026)
+
+`main` had no branch protection rule. Added a required status check rule with the three check names from `.github/workflows/lore-checks.yml`:
+
+- **Lore pack, supplied record and briefings (Python)**
+- **Lore page script (Bun)**
+- **Edit, image removal and delete at 390px and 320px**
+
+The GitHub API `PUT /repos/Tech953/ROSE/branches/main/protection` returned `200` and listed all three contexts under the GitHub Actions check app (`app_id` 15368). The workflow already runs on `pull_request`, so the checks report on each pull request. The rule keeps `strict` off, requires no review, and does not restrict pushes, force pushes or deletions. The connected git credential has admin permission on the repository, so GitHub permissions did not stop the change.
+
+A pull request now cannot merge while one of the three required checks is failing or missing. Not covered: the rule was confirmed from the API response, not by opening a pull request with a failing run. A direct push to `main` is not blocked, because required checks apply to pull request merges. A repository admin can bypass the rule while `enforce_admins` is off. A later change to a job name also needs an update to the required check, or merges stay blocked.
+
 # Supplied lore record and briefings on every push — validation (11 December 2026)
 
 Changes the `lore-host` job in `.github/workflows/lore-checks.yml` to one Python step on Python 3.12 from `rose/`:
