@@ -1,6 +1,6 @@
 # Unreleased
 
-- Run the Chromium lore edit, JPEG removal and delete check on every push and pull request with a GitHub Actions workflow, so a layout regression fails the run without a manual command.
+- Run all three lore checks on every push and pull request with one GitHub Actions workflow: the Python host rules, the Bun page script, and the Chromium edit, JPEG removal and delete layout check. A regression in any of them fails the run without a manual command.
 - Add a repeatable Chromium check for lore edit, JPEG removal and two-click delete at 390px and 320px. It starts its own temporary host and browser profile, checks the host records and removed image route, and guards against horizontal overflow and full-width action buttons.
 - Add host-only edit and delete for lore-pack entries: the host can change a title or text, keep or remove the saved JPEG, and delete an entry with its image. A failed record write keeps the prior pack, remote clients stay read-only, and the page asks for a second click before a delete.
 - Use one browser module, `rose/static/survey-format.js`, for Rose-survey v1 validation in the game panel and the trace page; both pages load it before their own script, and the checks, refusals and display-only behavior are unchanged.

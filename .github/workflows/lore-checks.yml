@@ -1,7 +1,8 @@
-name: Lore browser check
+name: Lore checks
 
-# Run the committed Chromium check on every push and every pull request, so a
-# layout regression fails without anyone running the check by hand.
+# Run every committed lore check on every push and every pull request, so a
+# regression in the host rules, the page script or the page layout fails
+# without anyone running a check by hand.
 on:
   push:
   pull_request:
@@ -11,10 +12,44 @@ permissions:
   contents: read
 
 concurrency:
-  group: lore-browser-${{ github.head_ref || github.ref_name }}
+  group: lore-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
+  lore-host:
+    name: Host lore-pack rules (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run the Python lore-pack tests
+        working-directory: rose
+        run: python -m unittest tests.test_lore_pack -v
+
+  lore-page:
+    name: Lore page script (Bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Run the Bun lore page test
+        working-directory: rose
+        run: bun tests/ui-lore-pack.cjs
+
   lore-browser:
     name: Edit, image removal and delete at 390px and 320px
     runs-on: ubuntu-latest
