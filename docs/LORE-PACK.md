@@ -154,13 +154,15 @@ Saved text keeps the line breaks and blank lines typed in the text box: `#lore-e
 13. An edit with a bad title, text, flag or unknown field leaves the record unchanged.
 14. A delete removes only the named entry and its JPEG. A failed record write keeps the prior pack and image for both edit and delete. Unknown ids return `404`.
 
+`rose/tests/test_lore.py` checks the supplied lore record at `rose/reference/lore-record-v012.json`. It requires at least 30 records, source and status text for the named topics, and the UNIX alias of EUNIX. It asks every map-wide briefing topic: each answer must name the asking character and carry the briefing text, and the character must gain no credential. Run it with `cd rose && py -3 -m unittest discover -s tests -p 'test_lore.py' -v`.
+
 `rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, an edit, a cancelled edit, exact JPEG bytes in the base64 body, image removal, the two-click delete, per-entry accessible names, an oversized file refused before reading, and the host-computer refusal for save, edit and delete.
 
 A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. See `docs/VALIDATION.md`.
 
 `rose/tests/ui-lore-edit-browser.cjs` is a committed Chromium check. It starts a temporary Rose host, database and browser profile, creates a text entry, edits it, seeds and removes a JPEG, and uses the two-click delete. It repeats the flow at 390 and 320 pixels and checks PATCH/DELETE responses, the saved record, the removed image route, a decoded JPEG that stays inside its entry, no horizontal scroll, no edge overflow, and compact same-row action buttons with unique accessible names. A missing Chromium fails the check; set `ROSE_ALLOW_NO_CHROME=1` to skip it. Set `ROSE_CHROME` to the browser path when it is not in a usual location. It waits for its host and browser to exit and fails if its temporary folder remains.
 
-GitHub Actions runs all three checks on every push and every pull request with `.github/workflows/lore-checks.yml`, so a failing host rule, page script or layout fails the run without a manual command. The workflow has no path filter and starts three parallel jobs. **Host lore-pack rules** runs `python -m unittest tests.test_lore_pack -v` on Python 3.12. **Lore page script** runs `bun tests/ui-lore-pack.cjs` on Bun 1.4.2. **Edit, image removal and delete** finds the runner's Google Chrome and runs `bun tests/ui-lore-edit-browser.cjs` at 390 and 320 pixels. All commands run from `rose/`. A failure in one job does not stop the other jobs.
+GitHub Actions runs every committed lore check on every push and every pull request with `.github/workflows/lore-checks.yml`, so a failing host rule, supplied record, page script or layout fails the run without a manual command. The workflow has no path filter and starts three parallel jobs. **Lore pack, supplied record and briefings** runs `python -m unittest tests.test_lore_pack -v` and `python -m unittest discover -s tests -p 'test_lore.py' -v` on Python 3.12. **Lore page script** runs `bun tests/ui-lore-pack.cjs` on Bun 1.4.2. **Edit, image removal and delete** finds the runner's Google Chrome and runs `bun tests/ui-lore-edit-browser.cjs` at 390 and 320 pixels. All commands run from `rose/`. A failure in one job does not stop the other jobs.
 
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
@@ -179,6 +181,7 @@ The LAN test is the security test. A unit test of `is_loopback()` alone would no
 ```sh
 cd rose
 py -3 -m unittest tests.test_lore_pack -v
+py -3 -m unittest discover -s tests -p 'test_lore.py' -v
 "$FREEBUFF_BUN" tests/ui-lore-pack.cjs
 "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
 ```
