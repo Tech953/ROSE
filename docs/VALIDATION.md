@@ -1,3 +1,19 @@
+# All lore checks on every push — validation (11 December 2026)
+
+Renames `.github/workflows/lore-browser-check.yml` to `.github/workflows/lore-checks.yml` and gives the workflow three parallel jobs. Every push, every pull request and a manual start now run every committed lore-pack check, not only the Chromium layout check:
+
+- **Host lore-pack rules (Python)** runs `python -m unittest tests.test_lore_pack -v` on Python 3.12 from `rose/`. This is the 19-test host suite: storage, limits, edit, delete, the same-computer rule and the image routes.
+- **Lore page script (Bun)** runs `bun tests/ui-lore-pack.cjs` on Bun 1.4.2 from `rose/`. This checks the page script's load, save, edit, cancel, JPEG removal, two-click delete and host refusals in a simulated page.
+- **Edit, image removal and delete at 390px and 320px** is the existing Chromium job, unchanged: it finds the runner's Google Chrome and runs `bun tests/ui-lore-edit-browser.cjs` at 390 and 320 pixels.
+
+The jobs run in parallel, so a failure in one does not hide another check. The workflow has no path filter, keeps the browser job's 15-minute timeout, adds 10-minute timeouts for the other two jobs, and keeps one concurrency group per branch so a newer change cancels an older run. The Python job uses only the standard library; both Bun jobs use the pinned Bun 1.4.2.
+
+Locally, `py -3 -m unittest tests.test_lore_pack -v` passes **19 tests in 6.838 seconds**, including the real LAN refusal, and `"$FREEBUFF_BUN" tests/ui-lore-pack.cjs` passes. The workflow parses with Bun's `Bun.YAML` parser as the three jobs `lore-host`, `lore-page` and `lore-browser`, and actionlint 1.7.12 reports no findings.
+
+GitHub Actions run [48714774989](https://github.com/Tech953/ROSE/actions/runs/48714774989) passed for commit `c56f9f8` on 11 December 2026. Every job and step succeeded: **Host lore-pack rules** took 14 seconds, **Lore page script** took 11 seconds, and **Edit, image removal and delete** took 19 seconds in parallel. The whole run took 22 seconds (04:38:42–04:39:04 UTC), close to the 24 seconds of the earlier one-job run.
+
+Not covered by this change: the other Python test modules, including `test_lore.py`, which checks the supplied lore record and briefings rather than the lore pack; other browsers; other runner images; and the `pull_request` trigger. Only push runs were observed. The workflow is not a required status check.
+
 # Automatic lore edit/delete browser check — validation (11 December 2026)
 
 Adds `.github/workflows/lore-browser-check.yml`. The workflow runs `rose/tests/ui-lore-edit-browser.cjs` on every push and every pull request, and can also be started by hand. It has no path filter, so a change anywhere in the repository runs the check. It checks out the repository, sets up Python 3.12 and Bun 1.4.2, finds the runner's Chromium and sets `ROSE_CHROME`, then runs the check from `rose/`. A failed browser check fails the workflow. Runs of one branch share a concurrency group, so a newer change cancels an older run.
