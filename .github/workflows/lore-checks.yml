@@ -1,6 +1,6 @@
 name: Lore checks
 
-# Run every committed lore check on every push and every pull request, so a
+# Run every committed lore-pack check on every push and every pull request, so a
 # regression in the host rules, the page script or the page layout fails
 # without anyone running a check by hand.
 on:
