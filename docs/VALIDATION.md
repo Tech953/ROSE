@@ -8,7 +8,7 @@
 
 The GitHub API `PUT /repos/Tech953/ROSE/branches/main/protection` returned `200` and listed all three contexts under the GitHub Actions check app (`app_id` 15368). The workflow already runs on `pull_request`, so the checks report on each pull request. The rule keeps `strict` off, requires no review, and does not restrict pushes, force pushes or deletions. The connected git credential has admin permission on the repository, so GitHub permissions did not stop the change.
 
-A pull request now cannot merge while one of the three required checks is failing or missing. Not covered: the rule was confirmed from the API response, not by opening a pull request with a failing run. A direct push to `main` is not blocked, because required checks apply to pull request merges. A repository admin can bypass the rule while `enforce_admins` is off. A later change to a job name also needs an update to the required check, or merges stay blocked.
+A pull request now cannot merge while one of the three required checks is failing or missing. A direct push to `main` also needs the checks to pass. The connected credential is a repository admin, so the push that added this record showed `Bypassed rule violations for refs/heads/main: 3 of 3 required status checks are expected` and landed without the checks. Not covered: the rule was confirmed from the API response, not by opening a pull request with a failing run. A repository admin can bypass the rule while `enforce_admins` is off. A later change to a job name also needs an update to the required check, or merges stay blocked.
 
 # Supplied lore record and briefings on every push — validation (11 December 2026)
 
