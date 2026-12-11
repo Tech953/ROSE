@@ -1,3 +1,13 @@
+# Repeatable Chromium lore edit/delete check — validation (11 December 2026)
+
+Adds `rose/tests/ui-lore-edit-browser.cjs`, a committed Chromium check. It starts a temporary Rose host on a free loopback port, a temporary database and a temporary Chromium profile. It clears test entries, seeds one real JPEG entry from `rose/reference/art/continuous-scenery/settlement-reference.jpg`, then runs the flow at 390 and 320 pixels: create a text entry, edit its title and three-line text, seed and edit a JPEG entry, remove its image, and delete the text entry with the two-click confirmation.
+
+`"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` passes **99 checks at 390 and 320 pixels**. At each width, the seeded JPEG is served, decoded, and shown inside its entry before the layout checks. PATCH returns `200` and changes only the named entry; the record keeps the id and the new three-line text. Removing the JPEG sends `remove_image: true`, the record holds `image: null`, and the old image route returns `404`. The first DELETE click changes the button to CONFIRM DELETE and sends no request; the second DELETE returns `200`, and the final record holds only the edited photo note. Every stage has no horizontal scroll and no element crossing the viewport edge. EDIT and DELETE stay compact on one row at both widths, including EDIT and CONFIRM DELETE, and their accessible names are unique. The page had no console error or exception; the existing `/favicon.ico` 404 is filtered.
+
+The test needs a Chromium binary. It uses `ROSE_CHROME` or the usual Windows, macOS and Linux Chrome locations. A missing browser fails; `ROSE_ALLOW_NO_CHROME=1` skips the check. It uses `ROSE_PYTHON` or `py -3` on Windows and `python3` elsewhere. It starts and stops its own host and browser, waits for both to exit, and fails if its temporary folder remains. The host runs with `PYTHONDONTWRITEBYTECODE=1`, so the check leaves no bytecode folder.
+
+Not covered: other browsers, replacing a JPEG in place, the complete Python suite, the complete `ui-smoke --core` flow, and a second physical machine. The earlier temporary browser evidence remains below; this committed check makes the edit/delete layout repeatable.
+
 # Lore-pack host edit and delete — validation (11 December 2026)
 
 Adds host-only `PATCH /lore-pack/<id>` and `DELETE /lore-pack/<id>`. EDIT fills the form from one entry and disables the JPEG picker. The edit can keep the JPEG or set `remove_image: true` when text remains. DELETE needs a second click on CONFIRM DELETE. Both routes use the existing loopback and same-origin checks, so a remote client stays read-only.

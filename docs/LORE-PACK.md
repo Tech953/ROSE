@@ -156,7 +156,9 @@ Saved text keeps the line breaks and blank lines typed in the text box: `#lore-e
 
 `rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, an edit, a cancelled edit, exact JPEG bytes in the base64 body, image removal, the two-click delete, per-entry accessible names, an oversized file refused before reading, and the host-computer refusal for save, edit and delete.
 
-A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. A fourth check edits a text entry, removes a JPEG from another entry and deletes an entry at 390 and 320 pixels, with PATCH/DELETE, record and image-route checks. See `docs/VALIDATION.md`.
+A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. See `docs/VALIDATION.md`.
+
+`rose/tests/ui-lore-edit-browser.cjs` is a committed Chromium check. It starts a temporary Rose host, database and browser profile, creates a text entry, edits it, seeds and removes a JPEG, and uses the two-click delete. It repeats the flow at 390 and 320 pixels and checks PATCH/DELETE responses, the saved record, the removed image route, a decoded JPEG that stays inside its entry, no horizontal scroll, no edge overflow, and compact same-row action buttons with unique accessible names. A missing Chromium fails the check; set `ROSE_ALLOW_NO_CHROME=1` to skip it. Set `ROSE_CHROME` to the browser path when it is not in a usual location. It waits for its host and browser to exit and fails if its temporary folder remains.
 
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
@@ -176,4 +178,7 @@ The LAN test is the security test. A unit test of `is_loopback()` alone would no
 cd rose
 py -3 -m unittest tests.test_lore_pack -v
 "$FREEBUFF_BUN" tests/ui-lore-pack.cjs
+"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
 ```
+
+The browser check starts its own temporary host and needs no running server. It uses `ROSE_CHROME` if set; otherwise it looks for Google Chrome in the usual Windows, macOS and Linux locations. A missing browser fails the check unless `ROSE_ALLOW_NO_CHROME=1` is set.
