@@ -1,3 +1,15 @@
+# A failing required lore check blocks the merge — validation (11 December 2026)
+
+Opened temporary pull request [2](https://github.com/Tech953/ROSE/pull/2) from `probe/lore-required-check` (head `9b2fd43`) against `main` at `92d2415`. The branch added `rose/tests/test_lore_ci_probe.py`, which fails only when `GITHUB_EVENT_NAME` is `pull_request`. A merge would therefore not have failed the push run.
+
+The branch push run [48855891215](https://github.com/Tech953/ROSE/actions/runs/48855891215) and the pull request run [48855901129](https://github.com/Tech953/ROSE/actions/runs/48855901129) share the workflow concurrency group, so the pull request run cancelled the push run. In the pull request run, **Lore pack, supplied record and briefings (Python)** failed, **Lore page script (Bun)** passed, and **Edit, image removal and delete at 390px and 320px** passed. The check runs on the head carried the three required names.
+
+The pull request API returned `mergeable: true` (no conflict) and `mergeable_state: blocked` while the required Python check failed. GitHub uses `blocked` to disable the merge button. I did not call the merge endpoint: the connected credential is a repository admin, the admin bypass is on, and the probe was not meant to land on `main`.
+
+The pull request was closed without a merge (`merged: false`, 19:19:38 UTC) and the remote branch was deleted. `main` stayed at `92d2415`, and the working tree was clean.
+
+Not covered: an attempted merge through the API or the page, the admin bypass path, and a push run after a merge. The block is read from GitHub's merge state, not from a rejected merge request.
+
 # Required lore checks on main — validation (11 December 2026)
 
 `main` had no branch protection rule. Added a required status check rule with the three check names from `.github/workflows/lore-checks.yml`:
