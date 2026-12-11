@@ -294,31 +294,57 @@ class Handler(BaseHTTPRequestHandler):
                 if not chunk:break
                 n-=len(chunk)
         except OSError:pass
-    def lore_pack_post(self):
-        try:
-            # The write rule is the client address, not the URL a page used.
-            if not lore_pack.is_loopback(self.client_address[0]):
-                self.reply(403,dict(error=lore_pack.SAME_COMPUTER))
+    def lore_pack_write_allowed(self):
+        # The write rule is the client address, not the URL a page used.
+        if not lore_pack.is_loopback(self.client_address[0]):
+            self.reply(403,dict(error=lore_pack.SAME_COMPUTER))
+            n=self.request_length()
+            if 0<n<=65536:self.drain_body(n)
+            return False
+        if LORE_PACK is None:
+            self.reply(500,dict(error='The lore pack is not initialized.'))
+            return False
+        origin=self.headers.get('Origin')
+        if origin:
+            from urllib.parse import urlparse
+            if urlparse(origin).netloc!=self.headers.get('Host'):
+                self.reply(400,dict(error='Cross-origin actions are not accepted.'))
                 n=self.request_length()
                 if 0<n<=65536:self.drain_body(n)
-                return
-            if LORE_PACK is None:return self.reply(500,dict(error='The lore pack is not initialized.'))
-            world.require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required.')
-            n=self.request_length();world.require(0<n<=lore_pack.BODY_MAX,'Request must be at most 6 MiB.')
-            origin=self.headers.get('Origin')
-            if origin:
-                from urllib.parse import urlparse
-                if urlparse(origin).netloc!=self.headers.get('Host'):
-                    self.reply(400,dict(error='Cross-origin actions are not accepted.'))
-                    if n<=65536:self.drain_body(n)
-                    return
-            self.connection.settimeout(10)
-            d=json.loads(self.rfile.read(n));world.require(isinstance(d,dict),'JSON object required.')
+                return False
+        return True
+    def lore_pack_body(self):
+        world.require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required.')
+        n=self.request_length();world.require(0<n<=lore_pack.BODY_MAX,'Request must be at most 6 MiB.')
+        self.connection.settimeout(10)
+        d=json.loads(self.rfile.read(n));world.require(isinstance(d,dict),'JSON object required.')
+        return d
+    def lore_pack_post(self):
+        try:
+            if not self.lore_pack_write_allowed():return
+            d=self.lore_pack_body()
             with LOCK:entry=lore_pack.write_entry(LORE_PACK,d)
             self.reply(201,dict(entry=entry))
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
         except Exception:
             self.reply(500,dict(error='The lore pack could not be saved. The prior pack is retained.'))
+    def lore_pack_change(self,action):
+        path=self.path.split('?',1)[0]
+        prefix='/lore-pack/'
+        if not path.startswith(prefix):return self.reply(404,dict(error='Not found'))
+        ident=path[len(prefix):]
+        try:
+            if not self.lore_pack_write_allowed():return
+            if action=='update':
+                d=self.lore_pack_body()
+                with LOCK:entry=lore_pack.update_entry(LORE_PACK,ident,d)
+            else:
+                with LOCK:entry=lore_pack.delete_entry(LORE_PACK,ident)
+            self.reply(200,dict(entry=entry))
+        except lore_pack.MissingEntry as exc:self.reply(404,dict(error=str(exc)))
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
+        except Exception:
+            self.reply(500,dict(error='The lore pack could not be changed. The prior pack is retained.'))
     def do_POST(self):
         if self.path=='/lore-pack':return self.lore_pack_post()
         try:
@@ -340,6 +366,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,TypeError,KeyError,urllib.error.URLError,TimeoutError) as exc:self.reply(400,dict(error=str(exc)))
         except Exception:
             self.reply(500,dict(error='The server could not complete that operation. Your prior saved state is retained.'))
+    def do_PATCH(self):return self.lore_pack_change('update')
+    def do_DELETE(self):return self.lore_pack_change('delete')
     def log_message(self,*args):pass
 
 def main():

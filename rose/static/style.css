@@ -67,6 +67,11 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 #lore-entries,#lore-status{overflow-wrap:anywhere}
 #lore-entries li p{white-space:pre-wrap}
 #lore-entries img{display:block;max-width:100%;height:auto;margin:8px 0}
+#lore-remove-image-label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:0 0 18px}
+#lore-remove-image{width:auto;margin:0}
+.lore-entry-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.lore-entry-actions button{font-size:10px;padding:6px 9px;background:transparent;width:auto;min-width:0;max-width:100%;margin-top:0;align-self:auto}
+.lore-entry-actions button[data-confirm="true"]{border-color:#caa08c;color:#ffd0b8}
 
 /* Rose-survey display and local import. */
 #survey-import-status[data-error="true"]{color:#ffd0b8}

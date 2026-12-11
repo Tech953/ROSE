@@ -143,6 +143,10 @@ def image_path(root, name):
     return path
 
 
+class MissingEntry(ValueError):
+    """The requested entry is not in the saved pack."""
+
+
 def write_entry(root, payload):
     """Validate, then atomically write one entry and its optional JPEG."""
     root = Path(root)
@@ -189,6 +193,61 @@ def write_entry(root, payload):
             except OSError:
                 pass
         raise
+    return entry
+
+
+def _entry_index(record, ident):
+    """Return the index of a saved entry, or raise MissingEntry for a bad id."""
+    if not isinstance(ident, str) or ID.fullmatch(ident) is None:
+        raise MissingEntry('Lore entry not found.')
+    for index, entry in enumerate(record['entries']):
+        if entry['id'] == ident:
+            return index
+    raise MissingEntry('Lore entry not found.')
+
+
+def _unlink_image(root, image):
+    """Remove a saved JPEG after the record no longer names it; orphans are harmless."""
+    if image is None:
+        return
+    try:
+        (Path(root) / 'images' / image['file']).unlink()
+    except OSError:
+        pass
+
+
+def update_entry(root, ident, payload):
+    """Validate and atomically change one entry; keep its id and optional JPEG."""
+    root = Path(root)
+    _require(isinstance(payload, dict), 'Send a JSON object.')
+    keys = set(payload)
+    _require(keys in ({'title', 'text'}, {'title', 'text', 'remove_image'}),
+             'Send a title and text to change an entry.')
+    remove = payload.get('remove_image', False)
+    _require(isinstance(remove, bool), 'remove_image must be true or false.')
+    record = read(root)
+    index = _entry_index(record, ident)
+    old = record['entries'][index]
+    title = _title(payload['title'])
+    text = _text(payload['text'])
+    image = None if remove else old['image']
+    _require(bool(text.strip()) or image is not None, 'An entry needs text or a JPEG.')
+    entry = {'id': old['id'], 'title': title, 'text': text, 'image': image}
+    record['entries'][index] = entry
+    _write_record(root, record)
+    if remove:
+        _unlink_image(root, old['image'])
+    return entry
+
+
+def delete_entry(root, ident):
+    """Remove one entry and its JPEG; keep the prior pack if the record write fails."""
+    root = Path(root)
+    record = read(root)
+    index = _entry_index(record, ident)
+    entry = record['entries'].pop(index)
+    _write_record(root, record)
+    _unlink_image(root, entry['image'])
     return entry
 
 

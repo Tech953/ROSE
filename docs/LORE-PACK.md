@@ -2,7 +2,7 @@
 
 The lore pack is host storage for the user's own lore: manual text and JPEG references. It is separate from the supplied lore record at `rose/reference/lore-record-v012.json`, which stays read-only. A lore entry does not change a saved world, create a route, spend a turn, or grant a right or possession.
 
-This first slice stores one manual entry and one JPEG entry. Later work can add editing, deletion and more material without changing the rule below.
+The pack holds up to 32 entries. Each entry can carry text, one JPEG, or both. The host can add, edit and delete entries; clients on the network can only read them. Editing can remove a saved JPEG, but it cannot replace one in place.
 
 ## Folder beside the database
 
@@ -53,6 +53,8 @@ The host generates the `id`, the file name, `bytes` and `sha256`. The image file
 
 `read()` checks the record strictly: exact keys, unique 8-hex ids, title of 1–120 characters, text of at most 64 KiB of UTF-8, a JPEG file name that matches its id, a byte count and a 64-hex SHA-256. A missing pack is empty. A corrupt pack is refused, not repaired.
 
+An edit keeps the entry id. It writes the title and text, keeps the JPEG unless `remove_image` is true, and deletes the JPEG only after the new record is written. A delete removes the entry and its JPEG.
+
 ## Limits
 
 | Item | Limit |
@@ -70,7 +72,7 @@ The 6 MiB body limit covers the base64 form of a 4 MiB JPEG (5,592,408 bytes) pl
 
 ## Same-computer write rule
 
-A write is accepted only when the request arrives on the host computer's loopback interface. The check uses the connection's client address, not the URL or `Host` header:
+An add, edit or delete is accepted only when the request arrives on the host computer's loopback interface. The check uses the connection's client address, not the URL or `Host` header:
 
 ```python
 if not lore_pack.is_loopback(self.client_address[0]):
@@ -81,7 +83,7 @@ A remote client cannot spoof its TCP source address. A local page that uses the 
 
 Reads stay open. Any client that can reach the host can read the pack and its JPEGs. This is deliberate: players need the lore, but only the host owner changes it.
 
-On the host, open `http://localhost:<port>/lore-pack.html` to save. The host's own LAN address is refused too, because that connection arrives from the non-loopback address. The refusal text tells the host user to open Rose on the host computer.
+On the host, open `http://localhost:<port>/lore-pack.html` to change the pack. The host's own LAN address is refused too, because that connection arrives from the non-loopback address. The refusal text tells the host user to open Rose on the host computer.
 
 The existing same-origin check also applies. A request with an `Origin` header must name the same `Host`. The same-computer rule is separate and stronger: it refuses a valid same-origin write from another computer.
 
@@ -92,12 +94,16 @@ The existing same-origin check also applies. A request with an `Origin` header m
 | `/lore-pack.json` | GET | every client | the checked record, or an empty pack |
 | `/lore-pack/images/img-<8 hex>.jpg` | GET | every client | the exact saved bytes as `image/jpeg` |
 | `/lore-pack` | POST | host loopback only | `201` with the new entry |
+| `/lore-pack/<id>` | PATCH | host loopback only | `200` with the changed entry |
+| `/lore-pack/<id>` | DELETE | host loopback only | `200` with the removed entry |
 
 The POST body is JSON:
 
 - `{ "title": "...", "text": "..." }` for text;
 - `{ "title": "...", "data": "<base64 JPEG>" }` for an image;
 - all three fields for one entry with both.
+
+A PATCH sends `{ "title": "...", "text": "..." }` and may add `"remove_image": true`. The id and JPEG stay unless the image is removed. A DELETE sends no body and removes the entry and its JPEG.
 
 An image route serves a file only when the current record names it. The resolved path must stay inside the `images/` folder. Unknown, malformed, uppercase, traversal and orphan names return `404`.
 
@@ -111,15 +117,21 @@ Under the server's state lock:
 4. Write the new record to a temporary file and `os.replace` it to `pack.json`.
 5. If the record write fails, remove the new image and keep the prior record.
 
+An edit checks the same rules, writes the new record, then deletes the old JPEG only when `remove_image` is true. A delete writes the record without the entry, then deletes its JPEG. If the record write fails, the prior pack and JPEG stay. If the final delete fails, an orphan file can remain; the image route does not serve it.
+
 A read never writes. A handled failed write leaves the prior pack in place and no orphan image. A process kill between the two replacements can leave an orphan image; the image route never serves a file the record does not name. A restart on another port serves the same pack because the pack is on disk beside the database.
 
 ## Page
 
-`/lore-pack.html` is a small host page. It loads the saved entries, saves text, one JPEG, or both, and shows the name, byte count and a prefix of the SHA-256 for an image. An oversized file is refused before it is read. The page shows the host-computer rule. It does not edit or delete entries in this slice.
+`/lore-pack.html` is a small host page. It loads the saved entries and saves text, one JPEG, or both. It shows the name, byte count and a prefix of the SHA-256 for an image. An oversized file is refused before it is read.
+
+Each entry shows **EDIT** and **DELETE**. **EDIT** fills the form and disables the JPEG picker. It keeps the saved JPEG unless **REMOVE THE SAVED JPEG** is checked. A text-only edit explains that a new JPEG needs a new entry. **DELETE** needs a second click on **CONFIRM DELETE**. Both actions use the same host-only rule; a client on another computer sees the controls but receives the refusal. To replace a JPEG, remove it and add a new entry.
 
 A saved JPEG is shown at the entry width: `#lore-entries img` uses `max-width:100%` and `height:auto`, and the entry text wraps. The page was checked at 1440, 1024, 760, 390 and 320 pixels wide with a saved 78,636-byte JPEG; there was no horizontal scroll and the image scaled down with the card. The save button keeps its gold `.primary` style at every width. The shared quick-action rule now excludes primary buttons, so it cannot make the main action transparent.
 
 A 120-character title with no spaces and a 4,096-character text with no spaces also wrap without horizontal scroll at 390 and 320 pixels. The save message wraps the long title too.
+
+The edit form, the **REMOVE THE SAVED JPEG** control and the **EDIT** / **DELETE** buttons were checked at 390 and 320 pixels. The action buttons stay compact beside each other, the page has no horizontal scroll, and **CONFIRM DELETE** stays inside the viewport.
 
 Saved text keeps the line breaks and blank lines typed in the text box: `#lore-entries li p` uses `white-space:pre-wrap`. The text still wraps at 390 and 320 pixels, including a 300-character run with no spaces.
 
@@ -134,20 +146,23 @@ Saved text keeps the line breaks and blank lines typed in the text box: `#lore-e
 5. A failed record write removes the new image and keeps the prior pack.
 6. The folder sits beside the database.
 7. The lore routes serve text, the exact JPEG and the page; an unknown image is `404`.
-8. **A write to the host's own LAN address is refused.** The test starts the host on all interfaces, finds the machine's non-loopback IPv4 addresses, reads the pack over that address, then sends a valid same-origin write to the same address and requires `403` with the pack bytes unchanged. It also sends a raw LAN request with `Content-Length: 100000000` and no body, and requires the same `403` before the body would be read. It skips only when the machine has no non-loopback IPv4 address.
-9. A foreign `Origin` is refused.
-10. A lore write adds no saved world.
+8. **A write to the host's own LAN address is refused.** The test starts the host on all interfaces, finds the machine's non-loopback IPv4 addresses, reads the pack over that address, then sends a valid same-origin POST, PATCH and DELETE to the same address and requires `403` with the pack bytes unchanged. It also sends a raw LAN POST with `Content-Length: 100000000` and no body, and requires the same `403` before the body would be read. It skips only when the machine has no non-loopback IPv4 address.
+9. A foreign `Origin` is refused for POST, PATCH and DELETE.
+10. A lore add, edit or delete changes no saved world.
 11. A restart on another port serves the same record and JPEG.
+12. An edit keeps the id and JPEG, can remove the JPEG when text remains, and refuses an edit that removes the only content.
+13. An edit with a bad title, text, flag or unknown field leaves the record unchanged.
+14. A delete removes only the named entry and its JPEG. A failed record write keeps the prior pack and image for both edit and delete. Unknown ids return `404`.
 
-`rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, exact JPEG bytes in the base64 body, the image URL and hash line, an oversized file refused before reading, and the host-computer refusal message.
+`rose/tests/ui-lore-pack.cjs` checks the page under Bun: the initial load, a text save, an edit, a cancelled edit, exact JPEG bytes in the base64 body, image removal, the two-click delete, per-entry accessible names, an oversized file refused before reading, and the host-computer refusal for save, edit and delete.
 
-A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. See `docs/VALIDATION.md`.
+A packaged-Chromium check drives Chromium's native file chooser from a real mouse click on the file input, returns a real JPEG, saves it, and measures the page at 1440, 1024, 760, 390 and 320 pixels. A second check saves a 120-character unbroken title and a 4,096-character unbroken text and measures the wrapped save message and entry at 390 and 320 pixels. A third check saves separate lines, a blank line and a 300-character unbroken run, then checks the rendered line positions at 390 and 320 pixels. A fourth check edits a text entry, removes a JPEG from another entry and deletes an entry at 390 and 320 pixels, with PATCH/DELETE, record and image-route checks. See `docs/VALIDATION.md`.
 
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
 ## Excluded from this slice
 
-- Editing or deleting entries.
+- Replacing a JPEG in place. Remove the old JPEG and add a new entry.
 - More than one JPEG per entry.
 - Image decoding, dimensions, thumbnails, or automatic description.
 - Upload from another computer on the network.

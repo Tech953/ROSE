@@ -1,3 +1,19 @@
+# Lore-pack host edit and delete — validation (11 December 2026)
+
+Adds host-only `PATCH /lore-pack/<id>` and `DELETE /lore-pack/<id>`. EDIT fills the form from one entry and disables the JPEG picker. The edit can keep the JPEG or set `remove_image: true` when text remains. DELETE needs a second click on CONFIRM DELETE. Both routes use the existing loopback and same-origin checks, so a remote client stays read-only.
+
+`py -3 -m unittest tests.test_lore_pack -v` passes **19 tests in 6.216 seconds**. The tests cover a text edit, an edit that keeps its id and JPEG, image removal, refusal to remove the only text or JPEG, bad title/text/flag/unknown fields, unknown and malformed ids, deletion of one entry and its JPEG, and a failed record write for both edit and delete. The real LAN test sends a POST, a PATCH and a DELETE from the host's non-loopback IPv4 address and requires `403` with unchanged pack bytes. The raw 100,000,000-byte POST still gets the `403` before the body is read. A foreign `Origin` is refused for all three methods. Add, edit and delete create no saved world.
+
+`"$FREEBUFF_BUN" tests/ui-lore-pack.cjs` passes. It covers EDIT fill, PATCH, cancel, image removal, the two-click delete, an oversized file refused before reading, and the host-computer refusal for save, edit and delete.
+
+The packaged-Chromium flow used a temporary host on `127.0.0.1:8799` and a temporary database. A real JPEG, `rose/reference/art/continuous-scenery/settlement-reference.jpg` (78,636 bytes), was seeded through the host route. At 390 and 320 pixels, the page had no horizontal scroll or viewport edge crossing. Both entries showed EDIT and DELETE. EDIT filled the form, disabled the picker, hid REMOVE and explained that a new JPEG needs a new entry. A real click on SAVE CHANGES sent a PATCH with the new title and three-line text; the host returned `200`, the record held the new text, and the page did not duplicate the entry.
+
+At 320 pixels, EDIT on the JPEG entry showed the REMOVE THE SAVED JPEG control and its note. The label fit inside the form. Checking it and saving sent `remove_image: true`; the host returned `200`, the record held `image: null`, and the old image route returned `404`. The first DELETE click changed the button to CONFIRM DELETE. Every EDIT and DELETE button had a unique accessible name, and the confirm button kept its delete action clear. The second click sent DELETE, the host returned `200`, and the final record held only the edited photo note. All 32 checks passed. The only resource log was the existing `/favicon.ico` 404; there was no page error or exception.
+
+One visual defect was found and fixed. The shared `.launcher-card button` rule made each EDIT and DELETE button full width and stacked them. `.lore-entry-actions button` now sets `width:auto`, `min-width:0`, `margin-top:0` and `align-self:auto`, so the two actions stay compact at both widths. The updated 320-pixel screenshots show EDIT and DELETE side by side, and EDIT and CONFIRM DELETE inside the viewport.
+
+Not covered: replacing a JPEG in place (remove it and add a new entry), the complete Python suite, the complete `ui-smoke --core` flow, and a second physical computer. The LAN refusal was exercised from this machine's non-loopback address, not from another machine.
+
 # Lore-pack saved line breaks — validation (10 December 2026)
 
 Saved text with two short lines, a blank line, one sentence and a 300-character run with no spaces through the page form on a temporary host and database. The POST body, host response and saved record held the exact text with `\n` line breaks.

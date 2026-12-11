@@ -10,11 +10,13 @@
 <form id="lore-form">
 <label>Title<input id="lore-title" maxlength="120" required placeholder="A name for this entry" autocomplete="off"></label>
 <label>Text <span class="subtle">Optional, up to 64 KiB</span><textarea id="lore-text" rows="6"></textarea></label>
-<label>JPEG <span class="subtle">Optional, up to 4 MiB</span><input id="lore-image" type="file" accept="image/jpeg,.jpg,.jpeg"></label>
-<div class="quick"><button id="lore-save" class="primary" type="submit">SAVE ENTRY</button></div>
+<label id="lore-image-label">JPEG <span class="subtle">Optional, up to 4 MiB</span><input id="lore-image" type="file" accept="image/jpeg,.jpg,.jpeg"></label>
+<p id="lore-edit-note" class="subtle" hidden></p>
+<label id="lore-remove-image-label" hidden><input id="lore-remove-image" type="checkbox"> Remove the saved JPEG</label>
+<div class="quick"><button id="lore-save" class="primary" type="submit">SAVE ENTRY</button><button id="lore-cancel" class="quiet" type="button" hidden>CANCEL EDIT</button></div>
 </form>
 <p id="lore-status" class="subtle" role="status" aria-live="polite"></p>
-<p class="subtle">A save works only on the host computer. Open this page at localhost on the host to save. A write from another computer on this network is refused.</p>
+<p class="subtle">A save, edit or delete works only on the host computer. Open this page at localhost on the host to change the pack. A write from another computer on this network is refused.</p>
 <h2>Saved entries</h2>
 <ul id="lore-entries"></ul>
 <p class="subtle"><a href="/">Return to Rose</a></p>

@@ -130,6 +130,105 @@ class LorePackStorageTests(unittest.TestCase):
         database = self.root.parent / 'worlds.sqlite3'
         self.assertEqual(lore_pack.folder(database), self.root.resolve())
 
+    def test_edit_keeps_id_and_image_and_can_remove_the_jpeg(self):
+        entry = lore_pack.write_entry(self.root, {
+            'title': 'Old gate',
+            'text': 'Old text.',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        })
+        image_file = self.root / 'images' / entry['image']['file']
+        updated = lore_pack.update_entry(
+            self.root, entry['id'], {'title': ' New gate ', 'text': 'First line.\nSecond line.'}
+        )
+        self.assertEqual(updated['id'], entry['id'])
+        self.assertEqual(updated['title'], 'New gate')
+        self.assertEqual(updated['text'], 'First line.\nSecond line.')
+        self.assertEqual(updated['image'], entry['image'])
+        self.assertTrue(image_file.is_file())
+        self.assertEqual(lore_pack.read(self.root)['entries'], [updated])
+
+        photo_only = lore_pack.update_entry(self.root, entry['id'], {'title': 'Gate photograph', 'text': ''})
+        self.assertEqual(photo_only['image'], entry['image'])
+        self.assertEqual(photo_only['text'], '')
+        before = record_bytes(self.root)
+        with self.assertRaisesRegex(ValueError, 'text or a JPEG'):
+            lore_pack.update_entry(
+                self.root, entry['id'], {'title': 'No content', 'text': '', 'remove_image': True}
+            )
+        self.assertEqual(record_bytes(self.root), before)
+        self.assertTrue(image_file.is_file())
+
+        removed = lore_pack.update_entry(
+            self.root, entry['id'], {'title': 'Gate note', 'text': 'A note.', 'remove_image': True}
+        )
+        self.assertIsNone(removed['image'])
+        self.assertFalse(image_file.exists())
+        self.assertIsNone(lore_pack.image_path(self.root, entry['image']['file']))
+
+    def test_edit_validation_rejects_bad_documents_without_change(self):
+        entry = lore_pack.write_entry(self.root, {
+            'title': 'Kept',
+            'text': 'Kept text.',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        })
+        before = record_bytes(self.root)
+        image_file = self.root / 'images' / entry['image']['file']
+        cases = {
+            'missing text': {'title': 'No text'},
+            'extra field': {'title': 'Extra', 'text': 'No.', 'extra': True},
+            'blank title': {'title': '   ', 'text': 'No.'},
+            'long title': {'title': 'x' * 121, 'text': 'No.'},
+            'bad remove flag': {'title': 'Flag', 'text': 'No.', 'remove_image': 'yes'},
+            'text over 64 KiB': {'title': 'Long', 'text': 'é' * 32769},
+            'remove the only content': {'title': 'Empty', 'text': '   ', 'remove_image': True},
+        }
+        for label, payload in cases.items():
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                lore_pack.update_entry(self.root, entry['id'], payload)
+            self.assertEqual(record_bytes(self.root), before, label)
+            self.assertTrue(image_file.is_file(), label)
+        for ident in ('00000000', '../bad', '', 'ABCDEF12'):
+            with self.assertRaises(lore_pack.MissingEntry):
+                lore_pack.update_entry(self.root, ident, {'title': 'Missing', 'text': 'No.'})
+            with self.assertRaises(lore_pack.MissingEntry):
+                lore_pack.delete_entry(self.root, ident)
+        self.assertEqual(record_bytes(self.root), before)
+
+    def test_delete_removes_only_the_named_entry_and_its_jpeg(self):
+        text = lore_pack.write_entry(self.root, {'title': 'Text only', 'text': 'Keep or remove.'})
+        image = lore_pack.write_entry(self.root, {
+            'title': 'Photo',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        })
+        image_file = self.root / 'images' / image['image']['file']
+        self.assertEqual(lore_pack.delete_entry(self.root, text['id']), text)
+        self.assertEqual([entry['id'] for entry in lore_pack.read(self.root)['entries']], [image['id']])
+        with self.assertRaises(lore_pack.MissingEntry):
+            lore_pack.delete_entry(self.root, text['id'])
+        self.assertEqual(lore_pack.delete_entry(self.root, image['id']), image)
+        self.assertFalse(image_file.exists())
+        self.assertIsNone(lore_pack.image_path(self.root, image['image']['file']))
+        self.assertEqual(lore_pack.read(self.root)['entries'], [])
+
+    def test_failed_record_write_keeps_prior_pack_for_edit_and_delete(self):
+        entry = lore_pack.write_entry(self.root, {
+            'title': 'Kept',
+            'text': 'Kept text.',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        })
+        before = record_bytes(self.root)
+        image_file = self.root / 'images' / entry['image']['file']
+        with mock.patch.object(lore_pack, '_write_record', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                lore_pack.update_entry(self.root, entry['id'], {'title': 'Lost edit', 'text': 'No.'})
+            self.assertEqual(record_bytes(self.root), before)
+            self.assertTrue(image_file.is_file())
+            with self.assertRaises(OSError):
+                lore_pack.delete_entry(self.root, entry['id'])
+            self.assertEqual(record_bytes(self.root), before)
+            self.assertTrue(image_file.is_file())
+        self.assertEqual(lore_pack.read(self.root)['entries'], [entry])
+
 
 class LorePackHTTPTests(unittest.TestCase):
     @classmethod
@@ -153,17 +252,20 @@ class LorePackHTTPTests(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(server.LORE_PACK, ignore_errors=True)
 
-    def post(self, url, payload, headers=None, timeout=10):
-        body = json.dumps(payload).encode('utf-8')
-        request = urllib.request.Request(
-            url, data=body, method='POST',
-            headers={'Content-Type': 'application/json', **(headers or {})},
-        )
+    def send(self, method, url, payload=None, headers=None, timeout=10):
+        body = json.dumps(payload).encode('utf-8') if payload is not None else None
+        request_headers = dict(headers or {})
+        if body is not None:
+            request_headers.setdefault('Content-Type', 'application/json')
+        request = urllib.request.Request(url, data=body, method=method, headers=request_headers)
         return OPENER.open(request, timeout=timeout)
 
-    def refused(self, url, payload, headers=None, timeout=10):
+    def post(self, url, payload, headers=None, timeout=10):
+        return self.send('POST', url, payload, headers, timeout)
+
+    def refused(self, method, url, payload=None, headers=None, timeout=10):
         with self.assertRaises(urllib.error.HTTPError) as raised:
-            self.post(url, payload, headers, timeout)
+            self.send(method, url, payload, headers, timeout)
         exc = raised.exception
         try:
             return exc.code, exc.read()
@@ -201,12 +303,124 @@ class LorePackHTTPTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + '/lore-pack.html', timeout=5) as response:
             page = response.read().decode('utf-8')
             self.assertEqual(response.status, 200)
-        for element in ('lore-form', 'lore-title', 'lore-text', 'lore-image', 'lore-save',
-                        'lore-status', 'lore-entries'):
+        for element in ('lore-form', 'lore-title', 'lore-text', 'lore-image', 'lore-image-label',
+                        'lore-edit-note', 'lore-remove-image-label', 'lore-remove-image',
+                        'lore-save', 'lore-cancel', 'lore-status', 'lore-entries'):
             self.assertIn(f'id="{element}"', page)
         self.assertIn('/lore-pack.js', page)
         with urllib.request.urlopen(self.base + '/lore-pack.js', timeout=5) as response:
             self.assertEqual(response.read(), (ROOT / 'static' / 'lore-pack.js').read_bytes())
+
+    def test_edit_and_delete_routes_change_one_entry(self):
+        with self.post(self.base + '/lore-pack', {'title': 'Red gate', 'text': 'A gate of red stone.'}) as response:
+            text_entry = json.load(response)['entry']
+        with self.post(self.base + '/lore-pack', {
+            'title': 'Gate photograph',
+            'text': 'Seen from the north.',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        }) as response:
+            image_entry = json.load(response)['entry']
+        text_url = self.base + '/lore-pack/' + text_entry['id']
+        image_url = self.base + '/lore-pack/' + image_entry['id']
+
+        with self.send('PATCH', text_url, {'title': 'Red arch', 'text': 'A changed gate.'}) as response:
+            self.assertEqual(response.status, 200)
+            changed = json.load(response)['entry']
+        self.assertEqual(changed['id'], text_entry['id'])
+        self.assertEqual(changed['title'], 'Red arch')
+        self.assertEqual(changed['text'], 'A changed gate.')
+        self.assertIsNone(changed['image'])
+
+        with self.send('PATCH', image_url, {'title': 'Gate photo', 'text': 'A new caption.'}) as response:
+            self.assertEqual(response.status, 200)
+            changed_image = json.load(response)['entry']
+        self.assertEqual(changed_image['id'], image_entry['id'])
+        self.assertEqual(changed_image['image'], image_entry['image'])
+        with urllib.request.urlopen(
+            self.base + '/lore-pack/images/' + image_entry['image']['file'], timeout=5
+        ) as response:
+            self.assertEqual(response.read(), JPEG)
+
+        with self.send('DELETE', text_url) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.load(response)['entry']['id'], text_entry['id'])
+        with urllib.request.urlopen(self.base + '/lore-pack.json', timeout=5) as response:
+            self.assertEqual([entry['id'] for entry in json.load(response)['entries']], [image_entry['id']])
+        with self.send('DELETE', image_url) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.load(response)['entry']['id'], image_entry['id'])
+        with urllib.request.urlopen(self.base + '/lore-pack.json', timeout=5) as response:
+            self.assertEqual(json.load(response)['entries'], [])
+        with self.assertRaises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen(self.base + '/lore-pack/images/' + image_entry['image']['file'], timeout=5)
+        try:
+            self.assertEqual(missing.exception.code, 404)
+        finally:
+            missing.exception.close()
+
+    def test_edit_can_remove_the_jpeg_over_http(self):
+        with self.post(self.base + '/lore-pack', {
+            'title': 'Photo note',
+            'text': 'A caption.',
+            'data': base64.b64encode(JPEG).decode('ascii'),
+        }) as response:
+            entry = json.load(response)['entry']
+        with self.send('PATCH', self.base + '/lore-pack/' + entry['id'], {
+            'title': 'Photo note', 'text': 'A new caption.', 'remove_image': True,
+        }) as response:
+            self.assertEqual(response.status, 200)
+            changed = json.load(response)['entry']
+        self.assertIsNone(changed['image'])
+        self.assertEqual(changed['text'], 'A new caption.')
+        with self.assertRaises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen(self.base + '/lore-pack/images/' + entry['image']['file'], timeout=5)
+        try:
+            self.assertEqual(missing.exception.code, 404)
+        finally:
+            missing.exception.close()
+
+        with self.post(self.base + '/lore-pack', {
+            'title': 'Only a photo', 'data': base64.b64encode(JPEG).decode('ascii'),
+        }) as response:
+            photo = json.load(response)['entry']
+        before = record_bytes(server.LORE_PACK)
+        code, body = self.refused('PATCH', self.base + '/lore-pack/' + photo['id'], {
+            'title': 'No content', 'text': '', 'remove_image': True,
+        })
+        self.assertEqual(code, 400)
+        self.assertIn('text or a JPEG', json.loads(body)['error'])
+        self.assertEqual(record_bytes(server.LORE_PACK), before)
+        self.assertTrue((Path(server.LORE_PACK) / 'images' / photo['image']['file']).is_file())
+
+    def test_edit_validation_and_missing_ids_leave_the_pack_unchanged(self):
+        with self.post(self.base + '/lore-pack', {'title': 'Kept', 'text': 'Kept text.'}) as response:
+            entry = json.load(response)['entry']
+        before = record_bytes(server.LORE_PACK)
+        url = self.base + '/lore-pack/' + entry['id']
+        for payload in (
+            {'title': 'No text'},
+            {'title': 'Extra', 'text': 'No.', 'extra': True},
+            {'title': '   ', 'text': 'No.'},
+            {'title': 'Flag', 'text': 'No.', 'remove_image': 'yes'},
+        ):
+            code, body = self.refused('PATCH', url, payload)
+            self.assertEqual(code, 400, body)
+            self.assertEqual(record_bytes(server.LORE_PACK), before)
+        code, body = self.refused('PATCH', url, {'title': 'Text', 'text': 'No.'},
+                                  {'Content-Type': 'text/plain'})
+        self.assertEqual(code, 400)
+        self.assertIn('JSON required', json.loads(body)['error'])
+        for method, missing in (
+            ('PATCH', self.base + '/lore-pack/00000000'),
+            ('DELETE', self.base + '/lore-pack/00000000'),
+            ('PATCH', self.base + '/lore-pack/not-an-id'),
+            ('DELETE', self.base + '/lore-pack/not-an-id'),
+        ):
+            code, body = self.refused(method, missing,
+                                      {'title': 'Missing', 'text': 'No.'} if method == 'PATCH' else None)
+            self.assertEqual(code, 404, body)
+            self.assertEqual(json.loads(body)['error'], 'Lore entry not found.')
+            self.assertEqual(record_bytes(server.LORE_PACK), before)
 
     def test_lan_address_cannot_write_the_pack(self):
         addresses = lan_addresses()
@@ -214,6 +428,7 @@ class LorePackHTTPTests(unittest.TestCase):
             self.skipTest('This machine has no non-loopback IPv4 address.')
         with self.post(self.base + '/lore-pack', {'title': 'Host entry', 'text': 'Written on the host.'}) as response:
             self.assertEqual(response.status, 201)
+            host_entry = json.load(response)['entry']
         before = record_bytes(server.LORE_PACK)
         failures = []
         for address in addresses:
@@ -225,9 +440,17 @@ class LorePackHTTPTests(unittest.TestCase):
                 failures.append(f'{address}: read failed: {exc}')
                 continue
             self.assertEqual(readable['format'], 'Rose-lore-pack')
-            code, body = self.refused(origin + '/lore-pack', {
+            code, body = self.refused('POST', origin + '/lore-pack', {
                 'title': 'Network entry', 'text': 'This must not be saved.',
             }, {'Origin': origin})
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(json.loads(body)['error'], lore_pack.SAME_COMPUTER)
+            code, body = self.refused('PATCH', origin + '/lore-pack/' + host_entry['id'], {
+                'title': 'Network edit', 'text': 'This must not be saved.',
+            }, {'Origin': origin})
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(json.loads(body)['error'], lore_pack.SAME_COMPUTER)
+            code, body = self.refused('DELETE', origin + '/lore-pack/' + host_entry['id'], None, {'Origin': origin})
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(json.loads(body)['error'], lore_pack.SAME_COMPUTER)
             self.assertEqual(record_bytes(server.LORE_PACK), before)
@@ -257,20 +480,36 @@ class LorePackHTTPTests(unittest.TestCase):
         self.fail('No non-loopback address reached the host: ' + '; '.join(failures))
 
     def test_foreign_origin_cannot_write_the_pack(self):
+        with self.post(self.base + '/lore-pack', {'title': 'Cross origin', 'text': 'Keep this.'}) as response:
+            entry = json.load(response)['entry']
         before = record_bytes(server.LORE_PACK)
-        code, body = self.refused(self.base + '/lore-pack', {'title': 'Cross origin', 'text': 'No.'},
+        code, body = self.refused('POST', self.base + '/lore-pack', {'title': 'Cross origin', 'text': 'No.'},
+                                  {'Origin': 'http://other.example'})
+        self.assertEqual(code, 400)
+        self.assertIn('Cross-origin actions are not accepted.', json.loads(body)['error'])
+        code, body = self.refused('PATCH', self.base + '/lore-pack/' + entry['id'],
+                                  {'title': 'Changed', 'text': 'No.'}, {'Origin': 'http://other.example'})
+        self.assertEqual(code, 400)
+        self.assertIn('Cross-origin actions are not accepted.', json.loads(body)['error'])
+        code, body = self.refused('DELETE', self.base + '/lore-pack/' + entry['id'], None,
                                   {'Origin': 'http://other.example'})
         self.assertEqual(code, 400)
         self.assertIn('Cross-origin actions are not accepted.', json.loads(body)['error'])
         self.assertEqual(record_bytes(server.LORE_PACK), before)
+        self.assertEqual(lore_pack.read(server.LORE_PACK)['entries'][0]['title'], 'Cross origin')
 
     def test_lore_writes_do_not_change_saved_worlds(self):
         before = server.DB.execute('SELECT COUNT(*) FROM worlds').fetchone()[0]
         with self.post(self.base + '/lore-pack', {'title': 'No world', 'text': 'This is not a save.'}) as response:
             self.assertEqual(response.status, 201)
+            entry = json.load(response)['entry']
+        with self.send('PATCH', self.base + '/lore-pack/' + entry['id'], {'title': 'No world yet', 'text': 'Still no save.'}) as response:
+            self.assertEqual(response.status, 200)
+        with self.send('DELETE', self.base + '/lore-pack/' + entry['id']) as response:
+            self.assertEqual(response.status, 200)
         after = server.DB.execute('SELECT COUNT(*) FROM worlds').fetchone()[0]
         self.assertEqual(after, before)
-        self.assertEqual(len(lore_pack.read(server.LORE_PACK)['entries']), 1)
+        self.assertEqual(lore_pack.read(server.LORE_PACK)['entries'], [])
 
     def test_pack_folder_sits_beside_the_database(self):
         self.assertEqual(Path(server.LORE_PACK), (Path(self.db).parent / 'lore-pack').resolve())
