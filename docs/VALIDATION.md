@@ -1,17 +1,16 @@
 # Supplied lore record and briefings on every push — validation (11 December 2026)
 
-Adds a second Python step to the `lore-host` job in `.github/workflows/lore-checks.yml`. The job is now **Lore pack, supplied record and briefings (Python)** and runs two commands on Python 3.12 from `rose/`:
+Changes the `lore-host` job in `.github/workflows/lore-checks.yml` to one Python step on Python 3.12 from `rose/`:
 
-- `python -m unittest tests.test_lore_pack -v`
-- `python -m unittest discover -s tests -p 'test_lore.py' -v`
+- `python -m unittest discover -s tests -p 'test_lore*.py' -v`, so a failing pack test cannot skip the supplied-record check
 
-The committed `rose/tests/test_lore.py` checks the supplied record at `rose/reference/lore-record-v012.json`: at least 30 records, source and status text for the series, scale, substrate, void, immunix, absolutix, endcaps, EUNIX, great-web, economy and research records, and the UNIX alias of EUNIX. It asks all six map-wide briefing topics through the engine. Each answer must name the asking character and carry the briefing text, and the character must gain no credential.
+The committed `rose/tests/test_lore.py` checks the supplied record at `rose/reference/lore-record-v012.json`: at least 30 records, a non-empty status and text for the 11 named records (series, scale, substrate, void, immunix, absolutix, endcaps, EUNIX, great-web, economy and research), and the UNIX alias of EUNIX. It does not check the top-level source list or the other records. It asks all six map-wide briefing topics through the engine. Each answer records the asking character in the dialogue log and returns a response from the briefing branch, and no credential is added.
 
-Locally, `py -3 -m unittest tests.test_lore_pack -v` passes **19 tests in 6.231 seconds** and `py -3 -m unittest discover -s tests -p 'test_lore.py' -v` passes **2 tests in 0.438 seconds**. A discovery run of both modules, `py -3 -m unittest discover -s tests -p 'test_lore*.py' -v`, passes **21 tests in 8.208 seconds**. The workflow parses with Bun's `Bun.YAML` parser as the three jobs `lore-host`, `lore-page` and `lore-browser`, and actionlint 1.7.12 reports no findings.
+Locally, `py -3 -m unittest discover -s tests -p 'test_lore*.py' -v` passes **21 tests in 6.419, 6.731 and 7.695 seconds** on three consecutive runs: 19 lore-pack and 2 supplied-record tests. One earlier local run aborted in `test_edit_validation_and_missing_ids_leave_the_pack_unchanged` with a Windows `WinError 10053` connection abort on a refused PATCH; the three reruns did not repeat it. The workflow parses with Bun's `Bun.YAML` parser as the three jobs `lore-host`, `lore-page` and `lore-browser`, and actionlint 1.7.12 reports no findings.
 
-GitHub Actions run [48847176274](https://github.com/Tech953/ROSE/actions/runs/48847176274) passed for commit `771b786` on 11 December 2026. Every job and step succeeded. **Lore pack, supplied record and briefings** took 16 seconds, with both Python test steps green; **Lore page script** took 13 seconds; **Edit, image removal and delete** took 30 seconds. The whole run took 32 seconds (18:25:52–18:26:24 UTC).
+GitHub Actions run [48849807142](https://github.com/Tech953/ROSE/actions/runs/48849807142) passed for commit `0a03e79` on 11 December 2026. Every job and step succeeded. **Lore pack, supplied record and briefings** took 12 seconds with its single test step green; **Lore page script** took 13 seconds; **Edit, image removal and delete** took 48 seconds. The whole run took 52 seconds (18:40:09–18:41:01 UTC).
 
-Not covered by this change: the other Python test modules, the full Python suite, other browsers, other runner images, and the `pull_request` trigger. Only push runs were observed. The workflow is not a required status check.
+Not covered by this change: the top-level source list, the other records in the supplied record, the other Python test modules, the full Python suite, other browsers, other runner images, the failure path of the new step in CI, and the `pull_request` trigger. Only push runs were observed. The workflow is not a required status check.
 
 # All lore checks on every push — validation (11 December 2026)
 
