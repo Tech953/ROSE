@@ -1,3 +1,18 @@
+# Supplied lore record and briefings on every push — validation (11 December 2026)
+
+Adds a second Python step to the `lore-host` job in `.github/workflows/lore-checks.yml`. The job is now **Lore pack, supplied record and briefings (Python)** and runs two commands on Python 3.12 from `rose/`:
+
+- `python -m unittest tests.test_lore_pack -v`
+- `python -m unittest discover -s tests -p 'test_lore.py' -v`
+
+The committed `rose/tests/test_lore.py` checks the supplied record at `rose/reference/lore-record-v012.json`: at least 30 records, source and status text for the series, scale, substrate, void, immunix, absolutix, endcaps, EUNIX, great-web, economy and research records, and the UNIX alias of EUNIX. It asks all six map-wide briefing topics through the engine. Each answer must name the asking character and carry the briefing text, and the character must gain no credential.
+
+Locally, `py -3 -m unittest tests.test_lore_pack -v` passes **19 tests in 6.231 seconds** and `py -3 -m unittest discover -s tests -p 'test_lore.py' -v` passes **2 tests in 0.438 seconds**. A discovery run of both modules, `py -3 -m unittest discover -s tests -p 'test_lore*.py' -v`, passes **21 tests in 8.208 seconds**. The workflow parses with Bun's `Bun.YAML` parser as the three jobs `lore-host`, `lore-page` and `lore-browser`, and actionlint 1.7.12 reports no findings.
+
+GitHub Actions run [48847176274](https://github.com/Tech953/ROSE/actions/runs/48847176274) passed for commit `771b786` on 11 December 2026. Every job and step succeeded. **Lore pack, supplied record and briefings** took 16 seconds, with both Python test steps green; **Lore page script** took 13 seconds; **Edit, image removal and delete** took 30 seconds. The whole run took 32 seconds (18:25:52–18:26:24 UTC).
+
+Not covered by this change: the other Python test modules, the full Python suite, other browsers, other runner images, and the `pull_request` trigger. Only push runs were observed. The workflow is not a required status check.
+
 # All lore checks on every push — validation (11 December 2026)
 
 Renames `.github/workflows/lore-browser-check.yml` to `.github/workflows/lore-checks.yml` and gives the workflow three parallel jobs. Every push, every pull request and a manual start now run every committed lore-pack check, not only the Chromium layout check:
