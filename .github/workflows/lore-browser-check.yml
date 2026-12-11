@@ -1,0 +1,53 @@
+name: Lore browser check
+
+# Run the committed Chromium check on every push and every pull request, so a
+# layout regression fails without anyone running the check by hand.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lore-browser-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  lore-browser:
+    name: Edit, image removal and delete at 390px and 320px
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Find the installed Chromium
+        run: |
+          for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+              chrome="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$chrome" ]; then
+            echo "::error::No Chromium browser is installed on this runner."
+            exit 1
+          fi
+          "$chrome" --version
+          echo "ROSE_CHROME=$chrome" >> "$GITHUB_ENV"
+
+      - name: Run the lore edit and delete check
+        working-directory: rose
+        run: bun tests/ui-lore-edit-browser.cjs

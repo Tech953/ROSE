@@ -1,3 +1,11 @@
+# Automatic lore edit/delete browser check — validation (11 December 2026)
+
+Adds `.github/workflows/lore-browser-check.yml`. The workflow runs `rose/tests/ui-lore-edit-browser.cjs` on every push and every pull request, and can also be started by hand. It has no path filter, so a change anywhere in the repository runs the check. It checks out the repository, sets up Python 3.12 and Bun 1.4.2, finds the runner's Chromium and sets `ROSE_CHROME`, then runs the check from `rose/`. A failed browser check fails the workflow. Runs of one branch share a concurrency group, so a newer change cancels an older run.
+
+The workflow file parses as YAML with Bun's `Bun.YAML` parser and passes actionlint 1.7.12 with no findings. The check itself still passes locally: **99 checks at 390 and 320 pixels**. This record does not claim a GitHub-hosted run until the first workflow run completes.
+
+Not covered: other browsers, other runner images, replacing a JPEG in place, the full Python suite, the complete `ui-smoke --core` flow, and a second physical machine. The browser check and its manual command are described in [LORE-PACK](LORE-PACK.md).
+
 # Repeatable Chromium lore edit/delete check — validation (11 December 2026)
 
 Adds `rose/tests/ui-lore-edit-browser.cjs`, a committed Chromium check. It starts a temporary Rose host on a free loopback port, a temporary database and a temporary Chromium profile. It clears test entries, seeds one real JPEG entry from `rose/reference/art/continuous-scenery/settlement-reference.jpg`, then runs the flow at 390 and 320 pixels: create a text entry, edit its title and three-line text, seed and edit a JPEG entry, remove its image, and delete the text entry with the two-click confirmation.

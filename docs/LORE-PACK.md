@@ -160,6 +160,8 @@ A packaged-Chromium check drives Chromium's native file chooser from a real mous
 
 `rose/tests/ui-lore-edit-browser.cjs` is a committed Chromium check. It starts a temporary Rose host, database and browser profile, creates a text entry, edits it, seeds and removes a JPEG, and uses the two-click delete. It repeats the flow at 390 and 320 pixels and checks PATCH/DELETE responses, the saved record, the removed image route, a decoded JPEG that stays inside its entry, no horizontal scroll, no edge overflow, and compact same-row action buttons with unique accessible names. A missing Chromium fails the check; set `ROSE_ALLOW_NO_CHROME=1` to skip it. Set `ROSE_CHROME` to the browser path when it is not in a usual location. It waits for its host and browser to exit and fails if its temporary folder remains.
 
+GitHub Actions runs this check on every push and every pull request with `.github/workflows/lore-browser-check.yml`, so a failing layout fails the run without a manual command. The workflow has no path filter. It uses the runner's Google Chrome, Python 3.12 and Bun 1.4.2, then calls the same test command from `rose/`.
+
 The LAN test is the security test. A unit test of `is_loopback()` alone would not prove the route uses the connection address. This test goes through the real HTTP route from the machine's own non-loopback address.
 
 ## Excluded from this slice
