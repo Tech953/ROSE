@@ -1,5 +1,6 @@
 # Unreleased
 
+- Update the visual reference archive check to the 0.19.0 engine version. The new whole-engine job caught the stale 0.18.0 expectation; the check passes on the current engine.
 - Run the whole engine on every push and pull request, not only the lore checks: **Whole engine Python tests** runs every Python test module with Pillow installed for the monolith checks, and **Whole engine page tests** runs the seven isolated interface flows, the survey page checks and the visual reference archive under Node 22 with the optional native canvas. The three lore jobs stay the required checks on `main`; the two new jobs report on every run.
 - Run every lore check on every push and pull request with one GitHub Actions workflow: the Python host rules, the supplied lore record and its map-wide briefings, the Bun page script, and the Chromium edit, JPEG removal and delete layout check. A regression in any of them fails the run without a manual command. The three jobs are required on `main`, so a pull request cannot merge while one fails, unless a repository admin bypasses the rule.
 - Add a repeatable Chromium check for lore edit, JPEG removal and two-click delete at 390px and 320px. It starts its own temporary host and browser profile, checks the host records and removed image route, and guards against horizontal overflow and full-width action buttons.

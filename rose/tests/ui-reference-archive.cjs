@@ -42,7 +42,7 @@ async function main(){
   const base='http://127.0.0.1:'+port;
   const get=async p=>{const r=await fetch(base+p);assert.equal(r.status,200,p);return r;};
   const request=async d=>{const r=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});assert.equal(r.status,200);return r.json();};
-  const health=await(await get('/health')).json();assert.equal(health.version,'0.18.0');
+  const health=await(await get('/health')).json();assert.equal(health.version,'0.19.0');
   const session=await request({op:'create',name:'Archive reader',build:'NanoClad Scout',seed:'reference-ui'});
   const before=await request({...session,op:'export'});
   const html=await(await get('/visual-references.html')).text();
