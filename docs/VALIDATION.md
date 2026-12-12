@@ -23,6 +23,8 @@ Run [48909440300](https://github.com/Tech953/ROSE/actions/runs/48909440300) pass
 
 The whole run took 168 seconds (00:57:01–00:59:49 UTC). The Python log shows `Ran 574 tests in 42.219s` and `OK`. The page log shows `PASS: complete interface regression — all seven isolated flows completed.` and a pass line for each of the three remaining page checks.
 
+After the review changes, run [48910703226](https://github.com/Tech953/ROSE/actions/runs/48910703226) passed for commit `44596ff`, which pins `@napi-rs/canvas` 1.2.1 and reads the engine version from `rose/engine.py`.
+
 Local checks on this Windows machine were not used as the CI result. The full Python suite ran 570 tests with 2 failures, 12 errors and 22 skipped in 179.318 seconds: the failures come from CRLF file hashes and a UTF-8 file read as cp1252, and the errors from Windows temporary-SQLite locks (`WinError 32`) and the missing Pillow module. The lore subset passed in earlier records. Local page flows passed for rovers, materials, weather, animations and art direction with the native canvas; core and particles hit a Windows `connection refused` through the host, and the reference archive stopped at its 10-second host-startup timeout; the same host command printed a port when run alone. The first CI run is therefore the evidence for the whole engine.
 
 Not covered: the visual fidelity audit (`tests/ui-fidelity-audit.cjs`), which needs a committed `ROSE_AUDIT_BASELINE` folder that this repository does not have; the full Python suite and page flows on Windows; other runner images; full browser layout (the page flows use a modeled DOM and the native canvas); other browsers; and a merge blocked by the new jobs, which are not required. `@napi-rs/canvas` is pinned to 1.2.1; Pillow is not pinned.
