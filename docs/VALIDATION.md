@@ -1,3 +1,19 @@
+# All five checks required on main — validation (12 December 2026)
+
+Set the required status checks on `main` to the five job names in `.github/workflows/lore-checks.yml`:
+
+- **Lore pack, supplied record and briefings (Python)**
+- **Lore page script (Bun)**
+- **Edit, image removal and delete at 390px and 320px**
+- **Whole engine Python tests**
+- **Whole engine page tests**
+
+`PUT /repos/Tech953/ROSE/branches/main/protection` returned `200`. A readback of `GET .../protection/required_status_checks` listed all five contexts under the GitHub Actions app (`app_id` 15368), with `strict: false`. The other settings stay as they were: no required review, no push restrictions, no linear-history rule, force pushes and deletions off, and `enforce_admins: false`. The connected git credential has admin permission, so GitHub permissions did not stop the change.
+
+A pull request now cannot merge while one of the five checks is failing or missing, unless a repository admin bypasses the rule. The admin bypass stays on, so an admin merge or a direct admin push can land without the checks. A direct push by a non-admin also needs the checks to pass. The push that recorded this change still showed the admin bypass line.
+
+Not covered: a temporary pull request with a failing whole-engine check. The block is read from the protection rule and the API readback of all five contexts, not from a rejected merge. The failing-check block for the lore checks was exercised on 11 December 2026 (see below). A later rename of a job still needs a matching update to the protection rule.
+
 # Whole engine checks on every push — validation (12 December 2026)
 
 Extends `.github/workflows/lore-checks.yml` so a push and a pull request run the whole engine, not only the lore checks. The workflow display name is now **Rose checks**. The file name and the three lore job names stay because those names are the required checks on `main`.
@@ -7,7 +23,7 @@ New jobs:
 - **Whole engine Python tests** sets up Python 3.12, installs Pillow (the monolith checks import it), and runs `python -m unittest discover -s tests -v` from `rose/`.
 - **Whole engine page tests** sets up Python 3.12 and Node 22, installs `@napi-rs/canvas` into `$RUNNER_TEMP/canvas` and sets `CODEX_PRIMARY_RUNTIME_NODE_MODULES` so the art-direction flow has its native renderer, then runs `node tests/ui-smoke.cjs` (seven isolated flows: core, rovers, direction, materials, weather, animations and particles) and `node tests/ui-survey-trace.cjs`, `node tests/ui-survey-import.cjs` and `node tests/ui-reference-archive.cjs` from `rose/`.
 
-The two new jobs are not required checks. Only the three lore jobs are required; the branch protection rule is unchanged.
+At that time the two new jobs were not required checks; only the three lore jobs were required, and the branch protection rule was unchanged. That changed later on 12 December 2026; see the record above.
 
 The first run [48908947714](https://github.com/Tech953/ROSE/actions/runs/48908947714) for commit `2105c90` failed in the page job only. `ui-reference-archive.cjs` asserted `health.version === '0.18.0'` while the engine reports `0.19.0`. Commit `6414300` changed the expectation to `0.19.0` and recorded the fix in the changelog. The check now reads `VERSION` from `rose/engine.py` and compares it to `/health`, so a later version bump does not red the job for a stale literal.
 
@@ -27,7 +43,7 @@ After the review changes, run [48910703226](https://github.com/Tech953/ROSE/acti
 
 Local checks on this Windows machine were not used as the CI result. The full Python suite ran 570 tests with 2 failures, 12 errors and 22 skipped in 179.318 seconds: the failures come from CRLF file hashes and a UTF-8 file read as cp1252, and the errors from Windows temporary-SQLite locks (`WinError 32`) and the missing Pillow module. The lore subset passed in earlier records. Local page flows passed for rovers, materials, weather, animations and art direction with the native canvas; core and particles hit a Windows `connection refused` through the host, and the reference archive stopped at its 10-second host-startup timeout; the same host command printed a port when run alone. The first CI run is therefore the evidence for the whole engine.
 
-Not covered: the visual fidelity audit (`tests/ui-fidelity-audit.cjs`), which needs a committed `ROSE_AUDIT_BASELINE` folder that this repository does not have; the full Python suite and page flows on Windows; other runner images; full browser layout (the page flows use a modeled DOM and the native canvas); other browsers; and a merge blocked by the new jobs, which are not required. `@napi-rs/canvas` is pinned to 1.2.1; Pillow is not pinned.
+Not covered: the visual fidelity audit (`tests/ui-fidelity-audit.cjs`), which needs a committed `ROSE_AUDIT_BASELINE` folder that this repository does not have; the full Python suite and page flows on Windows; other runner images; full browser layout (the page flows use a modeled DOM and the native canvas); other browsers; and a merge blocked by the new jobs, which were not required then. `@napi-rs/canvas` is pinned to 1.2.1; Pillow is not pinned.
 
 # A failing required lore check blocks the merge — validation (11 December 2026)
 
