@@ -10,13 +10,15 @@ Set the required status checks on `main` to the five job names in `.github/workf
 
 `PUT /repos/Tech953/ROSE/branches/main/protection` returned `200`. A readback of `GET .../protection/required_status_checks` listed all five contexts under the GitHub Actions app (`app_id` 15368), with `strict: false`. The other settings stay as they were: no required review, no push restrictions, no linear-history rule, force pushes and deletions off, and `enforce_admins: false`. The connected git credential has admin permission, so GitHub permissions did not stop the change.
 
+The push and pull request runs now use separate concurrency groups (`github.event_name` is part of the group), so a pull request run cannot cancel the push run and leave a required check cancelled.
+
 A pull request now cannot merge while one of the five checks is failing or missing, unless a repository admin bypasses the rule. The admin bypass stays on, so an admin merge or a direct admin push can land without the checks. A direct push by a non-admin also needs the checks to pass. The push that recorded this change still showed the admin bypass line.
 
 Not covered: a temporary pull request with a failing whole-engine check. The block is read from the protection rule and the API readback of all five contexts, not from a rejected merge. The failing-check block for the lore checks was exercised on 11 December 2026 (see below). A later rename of a job still needs a matching update to the protection rule.
 
 # Whole engine checks on every push — validation (12 December 2026)
 
-Extends `.github/workflows/lore-checks.yml` so a push and a pull request run the whole engine, not only the lore checks. The workflow display name is now **Rose checks**. The file name and the three lore job names stay because those names are the required checks on `main`.
+Extends `.github/workflows/lore-checks.yml` so a push and a pull request run the whole engine, not only the lore checks. The workflow display name is now **Rose checks**. The file name and the three lore job names stay because those names were the required checks on `main` at that time.
 
 New jobs:
 

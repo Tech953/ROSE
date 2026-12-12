@@ -15,7 +15,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: lore-${{ github.head_ref || github.ref_name }}
+  # Keep the push run and the pull request run apart. They used to share a group,
+  # so a pull request run cancelled the push run, and a cancelled required check
+  # keeps a merge blocked until someone re-runs it.
+  group: rose-checks-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 # The five job names below are required status checks on main. If you rename
