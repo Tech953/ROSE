@@ -15,6 +15,9 @@ concurrency:
   group: lore-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
+# The three job names below are required status checks on main. If you rename a
+# job, update the branch protection rule in the same change. Admins can bypass
+# it, but other merges stay blocked.
 jobs:
   lore-host:
     name: Lore pack, supplied record and briefings (Python)
