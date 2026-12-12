@@ -1,3 +1,29 @@
+# One run per pull request branch — validation (12 December 2026)
+
+Limited the push trigger in `.github/workflows/lore-checks.yml` to `main`:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+```
+
+A push to a pull request branch now starts no push run. The pull request run supplies all five checks for that branch, and a push to `main` still starts a push run. Branch protection is unchanged.
+
+The push of `12f0a90` to `main` started push run [48984916360](https://github.com/Tech953/ROSE/actions/runs/48984916360) with all five jobs green.
+
+Temporary pull request [5](https://github.com/Tech953/ROSE/pull/5) came from `probe/check-trigger` (head `430151d`, base `12f0a90`). Its branch carried one empty commit, so the tree matched `main`. Thirty seconds after the branch push, the runs API listed `0` workflow runs for the head; no push run started. Opening the pull request started exactly one run, [48985367774](https://github.com/Tech953/ROSE/actions/runs/48985367774), with event `pull_request`, and all five jobs started.
+
+Attempt 1 failed only **Whole engine page tests**: `rose/tests/ui-particles.cjs` refused the `register` action with "The world changed. Review the new state and submit your action again; nothing was spent." The same tree had passed the `main` push run minutes before, so this is a timing flake in the particles flow, not the trigger change. The pull request API returned `mergeable: true` and `mergeable_state: blocked`.
+
+A rerun of the failed jobs (attempt 2) passed all five. The API then returned `mergeable: true` and `mergeable_state: clean`. The flake remains in the particles flow and was not fixed here.
+
+Pull request 5 was closed without a merge (`merged: false`, 14:32:58 UTC), its remote branch was deleted (`204`, then `404`), and its local branch was deleted; the stale remote-tracking ref was pruned. `main` stayed at `12f0a90` during the probe; this record then moved it. No pull request is open.
+
+Not covered: a branch push without a pull request starts no checks. That is intended: the required decision is on the pull request or on `main`. A pull request from a fork was not tested.
+
 # A red whole-engine check blocks a merge — probe (12 December 2026)
 
 Two temporary pull requests from `probe/engine-required-check` and `probe/engine-required-check-2` targeted `main` at `7fcde2f`. Each added only `rose/tests/test_engine_required_probe.py`, a test that fails on purpose.
