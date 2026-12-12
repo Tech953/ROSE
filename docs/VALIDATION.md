@@ -1,3 +1,15 @@
+# A red whole-engine check blocks a merge — probe (12 December 2026)
+
+Two temporary pull requests from `probe/engine-required-check` and `probe/engine-required-check-2` targeted `main` at `7fcde2f`. Each added only `rose/tests/test_engine_required_probe.py`, a test that fails on purpose.
+
+Probe 1 (pull request 3, head `a021b1c`): the test failed on every run. The branch push run [48918498038](https://github.com/Tech953/ROSE/actions/runs/48918498038) and the pull request run [48918503017](https://github.com/Tech953/ROSE/actions/runs/48918503017) each failed in **Whole engine Python tests**; the other four checks passed. The job log shows `test_probe_fails_on_purpose ... FAIL` and `AssertionError: Probe: the whole-engine check must fail to test the merge rule.` The pull request API returned `mergeable: true` (no conflict) and `mergeable_state: blocked`.
+
+Probe 2 (pull request 4, head `b91c936`): the test skips on a push and fails on a pull request. The push run [48918999007](https://github.com/Tech953/ROSE/actions/runs/48918999007) passed all five checks, so the pull request's red check was the only failing one among the ten check runs on the head: five green from the push and five from the pull request. The pull request run [48919004410](https://github.com/Tech953/ROSE/actions/runs/48919004410) failed only in **Whole engine Python tests**; the other four passed. The API again returned `mergeable: true` and `mergeable_state: blocked`. A green run with the same check name did not clear the red pull request check. Both runs completed because the push and pull request groups are now separate; neither cancelled the other.
+
+I did not call the merge endpoint. The connected credential is a repository admin, the admin bypass is on, and neither probe was meant to land. Both pull requests were closed without a merge (`merged: false`, 02:24:08 UTC for pull request 3 and 02:28:38 UTC for pull request 4), and both remote branches were deleted (`204`, then `404`); the local branches were deleted too. `main` stayed at `7fcde2f`, and no pull request is open.
+
+Not covered: a non-admin account. `mergeable_state: blocked` disables the merge for a normal user, but an admin can still bypass the rule while `enforce_admins` is off. A merge attempt with the admin credential was not made.
+
 # All five checks required on main — validation (12 December 2026)
 
 Set the required status checks on `main` to the five job names in `.github/workflows/lore-checks.yml`:
@@ -14,7 +26,7 @@ The push and pull request runs now use separate concurrency groups (`github.even
 
 A pull request now cannot merge while one of the five checks is failing or missing, unless a repository admin bypasses the rule. The admin bypass stays on, so an admin merge or a direct admin push can land without the checks. A direct push by a non-admin also needs the checks to pass. The push that recorded this change still showed the admin bypass line.
 
-Not covered: a temporary pull request with a failing whole-engine check. The block is read from the protection rule and the API readback of all five contexts, not from a rejected merge. The failing-check block for the lore checks was exercised on 11 December 2026 (see below). A later rename of a job still needs a matching update to the protection rule.
+A temporary pull request with a failing whole-engine check was run later on the same day; the probe record above shows the red check and the blocked state. The failing-check block for the lore checks was exercised on 11 December 2026 (see below). A later rename of a job still needs a matching update to the protection rule.
 
 # Whole engine checks on every push — validation (12 December 2026)
 
