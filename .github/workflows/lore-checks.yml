@@ -1,13 +1,17 @@
 name: Rose checks
 
 # Run every committed lore check and the rest of the Python and page checks on
-# every push and every pull request, so a regression in the host rules, the
-# supplied lore record and briefings, the page script, the page layout or any
-# other part of the engine fails without anyone running a check by hand. The file
-# keeps its lore name so the required checks below stay stable. The visual
-# fidelity audit stays out because it needs an archived baseline.
+# every pull request and on every push to main, so a regression in the host
+# rules, the supplied lore record and briefings, the page script, the page
+# layout or any other part of the engine fails without anyone running a check by
+# hand. The push trigger stays on main only: a push to a pull request branch
+# would start a second, duplicate run of the same five checks, and the pull
+# request run already covers that branch. The file keeps its lore name so the
+# required checks below stay stable. The visual fidelity audit stays out because
+# it needs an archived baseline.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -15,9 +19,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep the push run and the pull request run apart. They used to share a group,
-  # so a pull request run cancelled the push run, and a cancelled required check
-  # keeps a merge blocked until someone re-runs it.
+  # Keep push runs (main only) and pull request runs apart. They used to share a
+  # group, so a pull request run cancelled the push run, and a cancelled required
+  # check keeps a merge blocked until someone re-runs it.
   group: rose-checks-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
