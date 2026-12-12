@@ -1,3 +1,32 @@
+# Whole engine checks on every push — validation (12 December 2026)
+
+Extends `.github/workflows/lore-checks.yml` so a push and a pull request run the whole engine, not only the lore checks. The workflow display name is now **Rose checks**. The file name and the three lore job names stay because those names are the required checks on `main`.
+
+New jobs:
+
+- **Whole engine Python tests** sets up Python 3.12, installs Pillow (the monolith checks import it), and runs `python -m unittest discover -s tests -v` from `rose/`.
+- **Whole engine page tests** sets up Python 3.12 and Node 22, installs `@napi-rs/canvas` into `$RUNNER_TEMP/canvas` and sets `CODEX_PRIMARY_RUNTIME_NODE_MODULES` so the art-direction flow has its native renderer, then runs `node tests/ui-smoke.cjs` (seven isolated flows: core, rovers, direction, materials, weather, animations and particles) and `node tests/ui-survey-trace.cjs`, `node tests/ui-survey-import.cjs` and `node tests/ui-reference-archive.cjs` from `rose/`.
+
+The two new jobs are not required checks. Only the three lore jobs are required; the branch protection rule is unchanged.
+
+The first run [48908947714](https://github.com/Tech953/ROSE/actions/runs/48908947714) for commit `2105c90` failed in the page job only. `ui-reference-archive.cjs` asserted `health.version === '0.18.0'` while the engine reports `0.19.0`. Commit `6414300` changed the expectation to `0.19.0` and recorded the fix in the changelog.
+
+Run [48909440300](https://github.com/Tech953/ROSE/actions/runs/48909440300) passed for commit `6414300` on 12 December 2026. All five jobs succeeded:
+
+| Job | Time |
+| --- | --- |
+| Whole engine page tests | 166 s |
+| Lore pack, supplied record and briefings (Python) | 19 s |
+| Lore page script (Bun) | 10 s |
+| Whole engine Python tests | 60 s |
+| Edit, image removal and delete at 390px and 320px | 43 s |
+
+The whole run took 168 seconds (00:57:01–00:59:49 UTC). The Python log shows `Ran 574 tests in 42.219s` and `OK`. The page log shows `PASS: complete interface regression — all seven isolated flows completed.` and a pass line for each of the three remaining page checks.
+
+Local checks on this Windows machine were not used as the CI result. The full Python suite ran 570 tests with 2 failures, 12 errors and 22 skipped in 179.318 seconds: the failures come from CRLF file hashes and a UTF-8 file read as cp1252, and the errors from Windows temporary-SQLite locks (`WinError 32`) and the missing Pillow module. The lore subset passed in earlier records. Local page flows passed for rovers, materials, weather, animations and art direction with the native canvas; core and particles hit a Windows `connection refused` through the host, and the reference archive needs `python3`, which this machine does not have. The first CI run is therefore the evidence for the whole engine.
+
+Not covered: the full Python suite and page flows on Windows, other runner images, full browser layout (the page flows use a modeled DOM and the native canvas), other browsers, and a merge blocked by the new jobs, which are not required. The `@napi-rs/canvas` and Pillow versions are not pinned.
+
 # A failing required lore check blocks the merge — validation (11 December 2026)
 
 Opened temporary pull request [2](https://github.com/Tech953/ROSE/pull/2) from `probe/lore-required-check` (head `9b2fd43`) against `main` at `92d2415`. The branch added `rose/tests/test_lore_ci_probe.py`, which fails only when `GITHUB_EVENT_NAME` is `pull_request`. A merge would therefore not have failed the push run.
