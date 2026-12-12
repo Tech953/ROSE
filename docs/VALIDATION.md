@@ -9,7 +9,7 @@ New jobs:
 
 The two new jobs are not required checks. Only the three lore jobs are required; the branch protection rule is unchanged.
 
-The first run [48908947714](https://github.com/Tech953/ROSE/actions/runs/48908947714) for commit `2105c90` failed in the page job only. `ui-reference-archive.cjs` asserted `health.version === '0.18.0'` while the engine reports `0.19.0`. Commit `6414300` changed the expectation to `0.19.0` and recorded the fix in the changelog.
+The first run [48908947714](https://github.com/Tech953/ROSE/actions/runs/48908947714) for commit `2105c90` failed in the page job only. `ui-reference-archive.cjs` asserted `health.version === '0.18.0'` while the engine reports `0.19.0`. Commit `6414300` changed the expectation to `0.19.0` and recorded the fix in the changelog. The check now reads `VERSION` from `rose/engine.py` and compares it to `/health`, so a later version bump does not red the job for a stale literal.
 
 Run [48909440300](https://github.com/Tech953/ROSE/actions/runs/48909440300) passed for commit `6414300` on 12 December 2026. All five jobs succeeded:
 
@@ -23,9 +23,9 @@ Run [48909440300](https://github.com/Tech953/ROSE/actions/runs/48909440300) pass
 
 The whole run took 168 seconds (00:57:01–00:59:49 UTC). The Python log shows `Ran 574 tests in 42.219s` and `OK`. The page log shows `PASS: complete interface regression — all seven isolated flows completed.` and a pass line for each of the three remaining page checks.
 
-Local checks on this Windows machine were not used as the CI result. The full Python suite ran 570 tests with 2 failures, 12 errors and 22 skipped in 179.318 seconds: the failures come from CRLF file hashes and a UTF-8 file read as cp1252, and the errors from Windows temporary-SQLite locks (`WinError 32`) and the missing Pillow module. The lore subset passed in earlier records. Local page flows passed for rovers, materials, weather, animations and art direction with the native canvas; core and particles hit a Windows `connection refused` through the host, and the reference archive needs `python3`, which this machine does not have. The first CI run is therefore the evidence for the whole engine.
+Local checks on this Windows machine were not used as the CI result. The full Python suite ran 570 tests with 2 failures, 12 errors and 22 skipped in 179.318 seconds: the failures come from CRLF file hashes and a UTF-8 file read as cp1252, and the errors from Windows temporary-SQLite locks (`WinError 32`) and the missing Pillow module. The lore subset passed in earlier records. Local page flows passed for rovers, materials, weather, animations and art direction with the native canvas; core and particles hit a Windows `connection refused` through the host, and the reference archive stopped at its 10-second host-startup timeout; the same host command printed a port when run alone. The first CI run is therefore the evidence for the whole engine.
 
-Not covered: the full Python suite and page flows on Windows, other runner images, full browser layout (the page flows use a modeled DOM and the native canvas), other browsers, and a merge blocked by the new jobs, which are not required. The `@napi-rs/canvas` and Pillow versions are not pinned.
+Not covered: the visual fidelity audit (`tests/ui-fidelity-audit.cjs`), which needs a committed `ROSE_AUDIT_BASELINE` folder that this repository does not have; the full Python suite and page flows on Windows; other runner images; full browser layout (the page flows use a modeled DOM and the native canvas); other browsers; and a merge blocked by the new jobs, which are not required. `@napi-rs/canvas` is pinned to 1.2.1; Pillow is not pinned.
 
 # A failing required lore check blocks the merge — validation (11 December 2026)
 

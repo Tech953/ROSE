@@ -1,10 +1,11 @@
 name: Rose checks
 
-# Run every committed lore check and every other Python and page test on every
-# push and every pull request, so a regression in the host rules, the supplied
-# lore record and briefings, the page script, the page layout or any other part
-# of the engine fails without anyone running a check by hand. The file keeps its
-# lore name so the required checks below stay stable.
+# Run every committed lore check and the rest of the Python and page checks on
+# every push and every pull request, so a regression in the host rules, the
+# supplied lore record and briefings, the page script, the page layout or any
+# other part of the engine fails without anyone running a check by hand. The file
+# keeps its lore name so the required checks below stay stable. The visual
+# fidelity audit stays out because it needs an archived baseline.
 on:
   push:
   pull_request:
@@ -138,7 +139,7 @@ jobs:
         shell: bash
         run: >-
           npm install --no-save --no-audit --no-fund
-          --prefix "$RUNNER_TEMP/canvas" @napi-rs/canvas
+          --prefix "$RUNNER_TEMP/canvas" @napi-rs/canvas@1.2.1
 
       # Seven isolated flows: core, rovers, art direction, materials, weather,
       # animations and particles. The runner also starts its own Python host.
