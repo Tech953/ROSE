@@ -1,4 +1,4 @@
-# One run per pull request branch — validation (12 December 2026)
+# One run per branch update — validation (12 December 2026)
 
 Limited the push trigger in `.github/workflows/lore-checks.yml` to `main`:
 
@@ -16,13 +16,15 @@ The push of `12f0a90` to `main` started push run [48984916360](https://github.co
 
 Temporary pull request [5](https://github.com/Tech953/ROSE/pull/5) came from `probe/check-trigger` (head `430151d`, base `12f0a90`). Its branch carried one empty commit, so the tree matched `main`. Thirty seconds after the branch push, the runs API listed `0` workflow runs for the head; no push run started. Opening the pull request started exactly one run, [48985367774](https://github.com/Tech953/ROSE/actions/runs/48985367774), with event `pull_request`, and all five jobs started.
 
-Attempt 1 failed only **Whole engine page tests**: `rose/tests/ui-particles.cjs` refused the `register` action with "The world changed. Review the new state and submit your action again; nothing was spent." The same tree had passed the `main` push run minutes before, so this is a timing flake in the particles flow, not the trigger change. The pull request API returned `mergeable: true` and `mergeable_state: blocked`.
+Temporary [pull request 6](https://github.com/Tech953/ROSE/pull/6) came from `probe/check-trigger-2` (base `3138eba`, first commit `f84cd42`), also with an empty commit. While the pull request was open, a second empty commit `97db729` was pushed to the same branch. The runs API listed one run for `97db729`, event `pull_request` ([48986898625](https://github.com/Tech953/ROSE/actions/runs/48986898625)). The branch listed two runs, both `pull_request`, one per commit, and no push run. The second run passed all five jobs, and the pull request returned `mergeable: true` and `mergeable_state: clean`. This is the exact case: a push to a branch with an open pull request starts one pull request run and no push run.
+
+Attempt 1 failed only **Whole engine page tests**: `rose/tests/ui-particles.cjs` refused the `register` action with "The world changed. Review the new state and submit your action again; nothing was spent." The same tree had passed the `main` push run minutes before, so this appears to be a timing flake in the particles flow, not the trigger change; the cause was not isolated. The pull request API returned `mergeable: true` and `mergeable_state: blocked`.
 
 A rerun of the failed jobs (attempt 2) passed all five. The API then returned `mergeable: true` and `mergeable_state: clean`. The flake remains in the particles flow and was not fixed here.
 
-Pull request 5 was closed without a merge (`merged: false`, 14:32:58 UTC), its remote branch was deleted (`204`, then `404`), and its local branch was deleted; the stale remote-tracking ref was pruned. `main` stayed at `12f0a90` during the probe; this record then moved it. No pull request is open.
+Pull requests 5 and 6 were closed without a merge (`merged: false`, 14:32:58 and 14:45:37 UTC). Their remote branches were deleted (`204`, then `404`), their local branches were deleted, and the stale remote-tracking refs were pruned. `main` was `12f0a90` for pull request 5 and `3138eba` for pull request 6; this record then moved it. No pull request is open.
 
-Not covered: a branch push without a pull request starts no checks. That is intended: the required decision is on the pull request or on `main`. A pull request from a fork was not tested.
+An intended effect: a branch push without a pull request starts no checks. The required decision is on the pull request or on `main`. Not covered: a pull request from a fork, and the cause of the particles flake.
 
 # A red whole-engine check blocks a merge — probe (12 December 2026)
 
