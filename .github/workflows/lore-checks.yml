@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 # The five job names below are required status checks on main. The rule
-# enforces them for administrators too: a direct push to main is rejected
-# because its new commit has no checks, so every change lands through a pull
+# enforces them for administrators too: a direct push of a new commit is
+# rejected because the commit has no checks, so changes arrive through a pull
 # request with all five green. If you rename a job, update the required checks
 # in the same change, or the old name keeps the merge blocked.
 jobs:

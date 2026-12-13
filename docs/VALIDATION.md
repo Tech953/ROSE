@@ -25,7 +25,7 @@ remote: - 5 of 5 required status checks are expected.
 
 `origin/main` and local `main` stayed at `7f6ba21` after the attempt. An administrator therefore cannot push a commit to `main` without the checks.
 
-Consequence: every change to `main` must land through a pull request whose head passes all five checks. A direct push is refused because its new commit carries no checks, and a push run cannot start before the push is accepted. A green pull request run is the required path. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green.
+Consequence: a push to `main` is accepted only when its head commit already carries all five successful checks. A new commit carries none, and a push run cannot start before the push is accepted, so the practical path is a pull request whose head passes all five checks; the pull request run supplies them. A commit that already passed all five on a branch can also be pushed directly, and the rule still applies. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green.
 
 With the rule enforced, pull request 7 returned `mergeable: true` and `mergeable_state: blocked` while **Whole engine Python tests** failed; its own unrelated changes were docs and a comment, so the administrator credential could not merge it. The connected credential has admin permission on the repository, so GitHub permissions did not stop the change. Not covered: a second account, a fork pull request, and an attempted merge with a red check after enforcement; the earlier probe record below shows the blocked merge state before enforcement.
 
