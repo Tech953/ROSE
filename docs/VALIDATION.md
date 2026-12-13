@@ -1,3 +1,23 @@
+# Admin enforcement on main — validation (13 December 2026)
+
+The push of `7f6ba21` to `main` landed with `Bypassed rule violations for refs/heads/main: 5 of 5 required status checks are expected`. Cause: the branch protection rule required the five checks but kept `enforce_admins: false`, and the connected git credential has `admin: true` on the repository. GitHub accepts a direct push from an exempt administrator first and starts the push workflow after that, so a required check cannot gate that push. The workflow was not at fault: it already runs all five jobs on every push to `main` and every pull request, and the repository has no ruleset.
+
+Fix: `POST /repos/Tech953/ROSE/branches/main/protection/enforce_admins` returned `200` with `{"enabled": true}`. A readback of `GET .../protection` showed `enforce_admins.enabled: true`, the same five check contexts under the GitHub Actions app (`app_id` 15368), `strict: false`, and force pushes, deletions and branch lock still off. No check was renamed, removed or weakened.
+
+Evidence: an empty commit `1f6e74f` was pushed directly to `main`, and GitHub rejected it:
+
+```
+remote: error: GH006: Protected branch update failed for refs/heads/main.
+remote: - 5 of 5 required status checks are expected.
+ ! [remote rejected] HEAD -> main (protected branch hook declined)
+```
+
+`origin/main` and local `main` stayed at `7f6ba21` after the attempt. An administrator therefore cannot push a commit to `main` without the checks.
+
+Consequence: every change to `main` must land through a pull request whose head passes all five checks. A direct push is refused because its new commit carries no checks, and a push run cannot start before the push is accepted. A green pull request run is the required path. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green.
+
+The connected credential has admin permission on the repository, so GitHub permissions did not stop the change. Not covered: a second account, a fork pull request, and a merge attempt with a red check after enforcement; the earlier probe records above show the blocked merge state before enforcement.
+
 # Perk layer — validation (13 December 2026)
 
 Added two Academy-style perks to Rose without changing the four attributes or the 25 skills. **Keen Senses** (survival, common) adds one point to every check that uses Percept and needs Percept 3 or the percept skill at 2. **Iron Will** (combat, common) lowers the condition penalty by one, to a minimum of zero, and needs Body 3 or fieldcraft 2. The D20 line and every check record show the perk as its own part. Character creation offers one optional starting perk that must meet its listed requirement; the creator disables an unmet option and rejects an unmet template. A further perk is recorded with `perk <id>` after 6 recorded experience; the first is free if creation skipped it and must also meet its requirement. Character templates move to schema 3, and schema 1 and 2 records load with an empty perk list; a malformed perk value is cleared.
