@@ -1,3 +1,14 @@
+# Two stale checks repaired after enforcement — validation (13 December 2026)
+
+Pull request [7](https://github.com/Tech953/ROSE/pull/7) was the first change to use the enforced path. Its **Whole engine Python tests** job failed two tests; the same job failed in push run [49055202748](https://github.com/Tech953/ROSE/actions/runs/49055202748) for `7f6ba21`, the push that had bypassed the rule. The other four checks passed on the pull request. The bypass had hidden both failures.
+
+- `rose/tests/test_projects.py` expected `document['character']['schema'] == 2`. `characters.default()` and `characters.validate()` have returned schema 3 since the perk layer. The assertion now expects 3.
+- `rose/tests/test_fidelity_baseline.py` reported `world: changed [424d169081a3 -> 14b6ce79c39c]`. The fixture pins the starting actor records, and the two player-seat character records now carry `schema: 3` and `perks: []`. The fixture was regenerated with `python tools/fidelity_baseline.py --write` as [FIDELITY-BASELINE](FIDELITY-BASELINE.md) instructs.
+
+The regenerated fixture changed only the `world` section hash (`424d169081a3…` to `14b6ce79c39c…`) and the overall hash (`10138666ae31…` to `c9e5bd399a35…`). The section count (118), the actor count (9) and the grid count (925) stayed the same. To prove the move is exactly the perk layer, the current world was rebuilt, the `perks` key was removed from each player character record and its `schema` set back to 2; that record hashed to the old `424d169081a3…`, so no other field moved.
+
+Validation: `python -m unittest tests.test_projects tests.test_fidelity_baseline -v` passed 16 tests, including the updated schema assertion and the baseline comparison. `python tools/fidelity_baseline.py` matches 118 sections at `sha256 c9e5bd399a35…`.
+
 # Admin enforcement on main — validation (13 December 2026)
 
 The push of `7f6ba21` to `main` landed with `Bypassed rule violations for refs/heads/main: 5 of 5 required status checks are expected`. Cause: the branch protection rule required the five checks but kept `enforce_admins: false`, and the connected git credential has `admin: true` on the repository. GitHub accepts a direct push from an exempt administrator first and starts the push workflow after that, so a required check cannot gate that push. The workflow was not at fault: it already runs all five jobs on every push to `main` and every pull request, and the repository has no ruleset.
@@ -16,7 +27,7 @@ remote: - 5 of 5 required status checks are expected.
 
 Consequence: every change to `main` must land through a pull request whose head passes all five checks. A direct push is refused because its new commit carries no checks, and a push run cannot start before the push is accepted. A green pull request run is the required path. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green.
 
-The connected credential has admin permission on the repository, so GitHub permissions did not stop the change. Not covered: a second account, a fork pull request, and a merge attempt with a red check after enforcement; the earlier probe records above show the blocked merge state before enforcement.
+With the rule enforced, pull request 7 returned `mergeable: true` and `mergeable_state: blocked` while **Whole engine Python tests** failed; its own unrelated changes were docs and a comment, so the administrator credential could not merge it. The connected credential has admin permission on the repository, so GitHub permissions did not stop the change. Not covered: a second account, a fork pull request, and an attempted merge with a red check after enforcement; the earlier probe record below shows the blocked merge state before enforcement.
 
 # Perk layer — validation (13 December 2026)
 

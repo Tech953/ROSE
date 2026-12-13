@@ -74,7 +74,7 @@ class ProjectFormatTests(unittest.TestCase):
         document = engine.validate_project(dict(engine.project('quiet-study'), character=record))
         self.assertEqual(document['character']['role'], 'Seam Mediator')
         self.assertEqual(document['character']['voice'], 'Even, unhurried')
-        self.assertEqual(document['character']['schema'], 2)
+        self.assertEqual(document['character']['schema'], 3)
 
     def test_partial_rules_and_missing_description_are_normalized(self):
         document = engine.validate_project({'format': 'Rose-project', 'version': 1, 'name': 'Shared field',
