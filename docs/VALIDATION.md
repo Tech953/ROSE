@@ -3,19 +3,19 @@
 Extended `rose/tests/ui-lore-edit-browser.cjs` from the lore edit/delete flow to the main interface. The same required job starts a temporary host, database and Chromium profile, clears browser storage, and runs the flow at **1440×900** and **390×844**:
 
 - Tab to **NEW PROJECT** and press Enter. Check that the button shows a focus ring.
-- Focus **APPLY TEMPLATE** and press Enter. Check that the starter menu fills the seed with `rose-balanced-survey`.
+- Tab from the seed field to **APPLY TEMPLATE**, check its focus ring and press Enter. Check that the starter menu fills the seed with `rose-balanced-survey`.
 - Start at the CRT control and Tab through the creation form. Check that `name`, `build` and `seed` follow in order and that the name field shows a focus ring.
-- Type the name, choose `NanoClad Scout`, set a test seed, focus **CREATE PROJECT** and press Enter. Check the host connects and the world starts.
-- Focus **WORLD MAP** and press Enter. Check the canvas has a real size and painted pixels, and that the two control groups stack at 390 and sit side by side at 1440.
-- Set the world coordinates to `-9.8,3.2`, focus **GO** and press Enter. Check the host reports `ARRIVED` at `WORLD [-9.80,3.20]`.
-- Focus **LOCAL FIELD** and press Enter. Check the field canvas paints, the selection grid fits, keys 1 and 2 change the cursor mode, and Tab leaves each canvas for a visible control.
+- Type the name, choose `NanoClad Scout`, set a test seed, then Tab from the CRT control through the form to **CREATE PROJECT**, check its focus ring and press Enter. Check the host connects and the world starts.
+- Tab from the CRT control to **WORLD MAP** and press Enter. Check the canvas has a real size and painted pixels, and that the two control groups stack at 390 and sit side by side at 1440.
+- Set the world coordinates to `-9.8,3.2`, then Tab from the world canvas to **GO** and press Enter. Check the host reports `ARRIVED` at `WORLD [-9.80,3.20]`.
+- Tab from **WORLD MAP** to **LOCAL FIELD** and press Enter. Check the field canvas paints, the selection grid fits, keys 1 and 2 change the cursor mode, and Tab leaves each canvas for a visible control.
 - Check no horizontal scroll or edge overflow at creation, after creation, on the world map and in the field.
-- Check the name and seed fields, both canvases and the scene/destination selectors have accessible names, and no visible game button lacks a name.
+- Check the name, build and seed fields, both canvases, the creation buttons and the scene/destination selectors have accessible names, and no visible button lacks a name.
 - Check no console error, exception or error log.
 
-The lore flow remains at 390 and 320 pixels. The main flow adds 82 checks: **181 checks pass** with `"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` from `rose/`, on Windows with Google Chrome and Python 3.14.8. The script reloads once if the catalog does not initialize, so a host-startup race does not hide a real failure.
+The lore flow remains at 390 and 320 pixels. The main flow adds 100 checks: **199 checks pass** with `"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` from `rose/`, on Windows with Google Chrome and Python 3.14.8. The script fetches `/catalog` before each page load and fails if the catalog does not initialize; it does not reload and continue.
 
-CI: pull request [10](https://github.com/Tech953/ROSE/pull/10) run [49100857666](https://github.com/Tech953/ROSE/actions/runs/49100857666) passed all five checks on head `7830213`. The browser job [151038402765](https://github.com/Tech953/ROSE/actions/runs/49100857666/job/151038402765) passed in 29 seconds, and its log ends with the 181-check PASS line. The whole run took 204 seconds.
+CI: pull request [11](https://github.com/Tech953/ROSE/pull/11) run [49102564779](https://github.com/Tech953/ROSE/actions/runs/49102564779) passed all five checks on head `edb3cae`. The browser job [151043809601](https://github.com/Tech953/ROSE/actions/runs/49102564779/job/151043809601) passed in 37 seconds, and its log ends with the 199-check PASS line. The whole run took 189 seconds.
 
 Limits: one headless Chromium at two viewport sizes. The 390px run is a resized desktop viewport, not a phone or touch device. The check does not test Firefox, Safari, a screen reader, browser zoom or contrast. It checks focus rings and accessible names, not a full accessibility audit. It does not run at 320px or test every control.
 

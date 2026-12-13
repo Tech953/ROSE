@@ -396,6 +396,19 @@ async function main() {
       el.focus({ preventScroll: true });
       return { active: document.activeElement === el, id: el.id };
     })()`);
+    const tabTo = async (id, limit = 30) => {
+      const seen = [];
+      for (let step = 0; step < limit; step++) {
+        await pressTab();
+        const info = await activeElement();
+        if (info) {
+          seen.push(info.id || info.tag);
+          if (info.id === id) return { found: true, info, seen };
+        }
+        await sleep(10);
+      }
+      return { found: false, seen };
+    };
     const mainMeasure = () => evaluate(`(() => {
       const detail = selector => {
         const el = document.querySelector(selector);
@@ -414,8 +427,7 @@ async function main() {
       return {
         innerWidth, scrollWidth: document.documentElement.scrollWidth, bodyScrollWidth: document.body.scrollWidth,
         badCount: bad.length, bad: bad.slice(0, 12),
-        launcher: detail('#launcher'), entry: detail('#entry-form-panel'), atlas: detail('#atlas-panel'),
-        roseField: detail('#rose-field'), worldCanvas: detail('#world-canvas'), fieldCanvas: detail('#field-canvas'),
+        entry: detail('#entry-form-panel'), worldCanvas: detail('#world-canvas'), fieldCanvas: detail('#field-canvas'),
         worldControls: [...document.querySelectorAll('.world-controls > div')].filter(el => !el.closest('[hidden]')).map(el => {
           const rect = el.getBoundingClientRect();
           return { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), bottom: Math.round(rect.bottom), width: Math.round(rect.width) };
@@ -444,16 +456,24 @@ async function main() {
       };
       return {
         name: label('name'), build: label('build'), seed: label('seed'),
-        worldX: label('world-x'), fieldObject: label('field-object'), fieldDestination: label('field-destination'),
+        fieldObject: label('field-object'), fieldDestination: label('field-destination'),
         worldCanvas: label('world-canvas'), fieldCanvas: label('field-canvas'),
-        emptyButtons: [...document.querySelectorAll('#game button')].filter(button => !button.hidden && button.offsetParent !== null && !button.textContent.trim() && !button.getAttribute('aria-label')).map(button => button.id || button.textContent),
+        unnamedButtons: [...document.querySelectorAll('button')].filter(button => !button.hidden && button.offsetParent !== null && !button.textContent.trim() && !button.getAttribute('aria-label') && !button.getAttribute('title')).map(button => button.id || button.textContent),
       };
     })()`);
     const runMain = async (width, label) => {
       const height = width > 760 ? 900 : 844;
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await cdp.send('Page.bringToFront');
+      const exceptionStart = exceptions.length;
+      const consoleErrorStart = consoleMessages.filter(entry => entry.type === 'error').length;
+      const logErrorStart = logs.filter(entry => entry.level === 'error' && !/favicon\.ico/.test(entry.url || '')).length;
       await cdp.send('Storage.clearDataForOrigin', { origin: base, storageTypes: 'all' });
+      const catalogResponse = await fetchWithTimeout(base + '/catalog', { cache: 'no-store' });
+      check(`${width} ${label}: the host answers /catalog before the page loads`, catalogResponse.ok, { status: catalogResponse.status });
+      if (!catalogResponse.ok) throw new Error('GET /catalog failed: ' + catalogResponse.status);
+      const catalog = await catalogResponse.json();
+      check(`${width} ${label}: the catalog lists five starter projects`, Array.isArray(catalog.engine && catalog.engine.projects) && catalog.engine.projects.length >= 5, catalog.engine && catalog.engine.projects && catalog.engine.projects.length);
       const current = await evaluate('({ path: location.pathname, search: location.search })');
       const loaded = cdp.waitFor('Page.loadEventFired');
       if (current.path === '/' && !current.search) await cdp.send('Page.reload', { ignoreCache: true });
@@ -462,21 +482,8 @@ async function main() {
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden`, `${width} ${label} launcher ready`);
       check(`${width} ${label}: the launcher starts from a clean browser state`, await evaluate(`document.getElementById('game').hidden && !document.getElementById('entry').hidden`), null);
       const catalogReady = `window.RoseCreator && window.RoseCreator.ready && document.querySelectorAll('#project-template option').length >= 5`;
-      try {
-        await waitUntil(catalogReady, `${width} ${label} catalog ready`);
-      } catch (error) {
-        const state = await evaluate(`({ error: document.getElementById('error').textContent, ready: Boolean(window.RoseCreator && window.RoseCreator.ready), options: document.querySelectorAll('#project-template option').length })`).catch(() => null);
-        console.error(`CATALOG RETRY ${width} ${label} ` + JSON.stringify(state));
-        const reloaded = cdp.waitFor('Page.loadEventFired');
-        await cdp.send('Page.reload', { ignoreCache: true });
-        await reloaded;
-        await waitUntil(catalogReady, `${width} ${label} catalog ready after reload`);
-      }
+      await waitUntil(catalogReady, `${width} ${label} catalog ready`);
       await sleep(250);
-      await evaluate('document.activeElement && document.activeElement.blur(); true');
-      const exceptionStart = exceptions.length;
-      const consoleErrorStart = consoleMessages.filter(entry => entry.type === 'error').length;
-      const logErrorStart = logs.filter(entry => entry.level === 'error' && !/favicon\.ico/.test(entry.url || '')).length;
 
       const launcherStops = [];
       let onNewProject = false;
@@ -499,14 +506,6 @@ async function main() {
       checkNoOverflow(width, `${label} creation`, layout);
       check(`${width} ${label}: the creation form stays inside its panel`, Boolean(layout.entry && layout.entry.scrollWidth <= layout.entry.clientWidth + 1), layout.entry);
 
-      await focusElement('project-apply');
-      const templateFocus = await activeElement();
-      check(`${width} ${label}: APPLY TEMPLATE takes focus`, Boolean(templateFocus && templateFocus.id === 'project-apply'), templateFocus);
-      await pressEnter();
-      await waitUntil(`document.getElementById('seed').value.length > 0`, `${width} ${label} starter template applied`, 10000);
-      const starterSeed = await evaluate(`document.getElementById('seed').value`);
-      check(`${width} ${label}: a starter template fills the seed`, starterSeed === 'rose-balanced-survey', starterSeed);
-
       await focusElement('crt');
       const formStops = [];
       for (let step = 0; step < 16; step++) {
@@ -521,7 +520,18 @@ async function main() {
       check(`${width} ${label}: name, build and seed are in the Tab order`, ['name', 'build', 'seed'].every(id => formIds.includes(id)), formIds);
       const nameFocus = formStops.find(entry => entry.id === 'name');
       check(`${width} ${label}: the name field shows a focus ring`, Boolean(nameFocus && nameFocus.outlineStyle !== 'none' && nameFocus.outlineWidth >= 1), nameFocus);
+      const creationButtons = await evaluate(`['project-apply','project-save','project-load','project-export','entry-submit','entry-back'].map(id => { const el = document.getElementById(id); return el ? { id, text: el.textContent.trim(), aria: el.getAttribute('aria-label') || '' } : { id, missing: true }; })`);
+      check(`${width} ${label}: creation buttons have accessible names`, creationButtons.every(entry => !entry.missing && Boolean(entry.text || entry.aria)), creationButtons);
 
+      const templateTab = await tabTo('project-apply', 8);
+      check(`${width} ${label}: APPLY TEMPLATE is reachable with Tab`, templateTab.found, templateTab.seen);
+      check(`${width} ${label}: APPLY TEMPLATE shows a focus ring`, Boolean(templateTab.info && templateTab.info.outlineStyle !== 'none' && templateTab.info.outlineWidth >= 1), templateTab.info);
+      await pressEnter();
+      await waitUntil(`document.getElementById('seed').value.length > 0`, `${width} ${label} starter template applied`, 10000);
+      const starterSeed = await evaluate(`document.getElementById('seed').value`);
+      check(`${width} ${label}: a starter template fills the seed`, starterSeed === 'rose-balanced-survey', starterSeed);
+
+      await evaluate(`document.getElementById('name').value = ''; true`);
       await focusElement('name');
       await cdp.send('Input.insertText', { text: `Browser ${width}` });
       const typedName = await evaluate(`document.getElementById('name').value`);
@@ -536,9 +546,10 @@ async function main() {
         return true;
       })()`);
 
-      await focusElement('entry-submit');
-      const submitFocus = await activeElement();
-      check(`${width} ${label}: CREATE PROJECT takes focus`, Boolean(submitFocus && submitFocus.id === 'entry-submit'), submitFocus);
+      await focusElement('crt');
+      const submitTab = await tabTo('entry-submit', 80);
+      check(`${width} ${label}: CREATE PROJECT is reachable with Tab`, submitTab.found, submitTab.seen.slice(-20));
+      check(`${width} ${label}: CREATE PROJECT shows a focus ring`, Boolean(submitTab.info && submitTab.info.outlineStyle !== 'none' && submitTab.info.outlineWidth >= 1), submitTab.info);
       await pressEnter();
       await waitUntil(`!document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED'`, `${width} ${label} world created`, 30000);
       await sleep(350);
@@ -546,12 +557,16 @@ async function main() {
       checkNoOverflow(width, `${label} after creation`, layout);
 
       await waitUntil(`!document.getElementById('start').hidden`, `${width} ${label} start control`);
-      await focusElement('start');
+      await focusElement('crt');
+      const startTab = await tabTo('start', 10);
+      check(`${width} ${label}: BEGIN WORLD is reachable with Tab`, startTab.found, startTab.seen);
       await pressEnter();
       await waitUntil(`document.getElementById('start').hidden`, `${width} ${label} world started`, 30000);
 
       await waitUntil(`!document.getElementById('open-world').hidden`, `${width} ${label} world map control`);
-      await focusElement('open-world');
+      await focusElement('crt');
+      const worldTab = await tabTo('open-world', 12);
+      check(`${width} ${label}: WORLD MAP is reachable with Tab`, worldTab.found, worldTab.seen);
       await pressEnter();
       await waitUntil(`!document.getElementById('atlas-panel').hidden`, `${width} ${label} world map open`);
       await sleep(500);
@@ -578,14 +593,17 @@ async function main() {
         return [x.value, y.value];
       })()`);
       check(`${width} ${label}: the coordinate inputs accept the test point`, point[0] === '-9.8' && point[1] === '3.2', point);
-      await focusElement('world-point-go');
+      const goTab = await tabTo('world-point-go', 14);
+      check(`${width} ${label}: GO is reachable with Tab`, goTab.found, goTab.seen);
       await pressEnter();
       await waitUntil(`/TRAVEL|ARRIV/i.test(document.getElementById('world-travel-status').textContent)`, `${width} ${label} travel started`, 15000);
       await waitUntil(`/ARRIV/i.test(document.getElementById('world-travel-status').textContent)`, `${width} ${label} travel arrived`, 45000);
       const route = await evaluate(`({ status: document.getElementById('world-travel-status').textContent, detail: document.getElementById('route-status').textContent })`);
       check(`${width} ${label}: the host reports the arrival point`, /ARRIV/i.test(route.status) && /WORLD \[-9\.80,3\.20\]/.test(route.detail), route);
 
-      await focusElement('world-enter');
+      await focusElement('open-world');
+      const enterTab = await tabTo('world-enter', 3);
+      check(`${width} ${label}: LOCAL FIELD is reachable with Tab`, enterTab.found, enterTab.seen);
       await pressEnter();
       await waitUntil(`!document.getElementById('rose-field').hidden && document.getElementById('atlas-panel').hidden`, `${width} ${label} local field`, 30000);
       await sleep(500);
@@ -612,9 +630,9 @@ async function main() {
       check(`${width} ${label}: Tab leaves the field canvas for a visible control`, Boolean(afterFieldCanvas && afterFieldCanvas.id !== 'field-canvas' && afterFieldCanvas.width > 0 && afterFieldCanvas.height > 0), afterFieldCanvas);
 
       const named = await accessibleNames();
-      check(`${width} ${label}: the name and seed fields have labels`, Boolean(named.name && named.name.labels.some(text => /Your name/.test(text)) && named.seed && named.seed.labels.some(text => /World seed/.test(text))), named);
+      check(`${width} ${label}: the name, build and seed fields have labels`, Boolean(named.name && named.name.labels.some(text => /Your name/.test(text)) && named.build && named.build.labels.some(text => /Background/.test(text)) && named.seed && named.seed.labels.some(text => /World seed/.test(text))), named);
       check(`${width} ${label}: both canvases have accessible names`, Boolean(named.worldCanvas && /World map/.test(named.worldCanvas.aria) && named.fieldCanvas && /Isometric hex field/.test(named.fieldCanvas.aria)), named);
-      check(`${width} ${label}: no visible game button lacks a name`, named.emptyButtons.length === 0, named.emptyButtons);
+      check(`${width} ${label}: no visible button lacks an accessible name`, named.unnamedButtons.length === 0, named.unnamedButtons);
       check(`${width} ${label}: the scene and destination selectors have labels`, Boolean(named.fieldObject && /Scene objects/.test(named.fieldObject.labels.join(' ')) && named.fieldDestination && /Walkable destination/.test(named.fieldDestination.labels.join(' '))), named);
 
       const exceptionNow = exceptions.length;
