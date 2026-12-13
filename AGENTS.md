@@ -39,6 +39,6 @@ UI, menu, and project-creation templates and formats: a versioned project-creati
 ## How to finish work here
 
 - Work in this repo and commit with a clear message describing what changed and why.
-- Push so the change lands on GitHub — the owner verifies landed commits against the spec. If you are working in a cloud sandbox, work left in the sandbox is not landed; push it.
+- Push your branch and open a pull request. `main` enforces all five required checks for administrators too, so a direct push is rejected; the pull request must pass the five checks in `.github/workflows/lore-checks.yml` before it can merge. The owner verifies landed commits against the spec. If you are working in a cloud sandbox, work left in the sandbox is not landed; push it.
 - Report what changed, what tests/validation you ran and their result, and what still blocks you. Do not mark work done on a green audit alone.
 - Do not publish, tag, release, or build a distributable.
