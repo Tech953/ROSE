@@ -13,7 +13,9 @@ Extended `rose/tests/ui-lore-edit-browser.cjs` from the lore edit/delete flow to
 - Check the name and seed fields, both canvases and the scene/destination selectors have accessible names, and no visible game button lacks a name.
 - Check no console error, exception or error log.
 
-The lore flow remains at 390 and 320 pixels. The main flow adds 82 checks: **181 checks pass** with `"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` from `rose/`, on Windows with Google Chrome and Python 3.14.8. The script reloads once if the catalog does not initialize, so a host-startup race does not hide a real failure. CI evidence: pending.
+The lore flow remains at 390 and 320 pixels. The main flow adds 82 checks: **181 checks pass** with `"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` from `rose/`, on Windows with Google Chrome and Python 3.14.8. The script reloads once if the catalog does not initialize, so a host-startup race does not hide a real failure.
+
+CI: pull request [10](https://github.com/Tech953/ROSE/pull/10) run [49100857666](https://github.com/Tech953/ROSE/actions/runs/49100857666) passed all five checks on head `7830213`. The browser job [151038402765](https://github.com/Tech953/ROSE/actions/runs/49100857666/job/151038402765) passed in 29 seconds, and its log ends with the 181-check PASS line. The whole run took 204 seconds.
 
 Limits: one headless Chromium at two viewport sizes. The 390px run is a resized desktop viewport, not a phone or touch device. The check does not test Firefox, Safari, a screen reader, browser zoom or contrast. It checks focus rings and accessible names, not a full accessibility audit. It does not run at 320px or test every control.
 
