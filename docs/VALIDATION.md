@@ -15,7 +15,7 @@ Extended `rose/tests/ui-lore-edit-browser.cjs` from the lore edit/delete flow to
 
 The lore flow remains at 390 and 320 pixels. The main flow adds 100 checks: **199 checks pass** with `"$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs` from `rose/`, on Windows with Google Chrome and Python 3.14.8. The script fetches `/catalog` before each page load and fails if the catalog does not initialize; it does not reload and continue.
 
-CI evidence: pending.
+CI: pull request [11](https://github.com/Tech953/ROSE/pull/11) run [49102564779](https://github.com/Tech953/ROSE/actions/runs/49102564779) passed all five checks on head `edb3cae`. The browser job [151043809601](https://github.com/Tech953/ROSE/actions/runs/49102564779/job/151043809601) passed in 37 seconds, and its log ends with the 199-check PASS line. The whole run took 189 seconds.
 
 Limits: one headless Chromium at two viewport sizes. The 390px run is a resized desktop viewport, not a phone or touch device. The check does not test Firefox, Safari, a screen reader, browser zoom or contrast. It checks focus rings and accessible names, not a full accessibility audit. It does not run at 320px or test every control.
 
