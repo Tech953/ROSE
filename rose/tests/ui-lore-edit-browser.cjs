@@ -1,6 +1,7 @@
 'use strict';
 /*
- Repeatable Chromium check for the lore edit, JPEG removal and delete flow.
+ Repeatable Chromium checks for the lore edit, JPEG removal and delete flow,
+ plus the main creation, travel and field flows at desktop and mobile widths.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -251,6 +252,7 @@ async function main() {
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     cdp.sessionId = sessionId;
+    try { await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
     cdp.on('Runtime.consoleAPICalled', params => consoleMessages.push({ type: params.type, text: params.args.map(arg => arg.value ?? arg.description).join(' ') }));
     cdp.on('Runtime.exceptionThrown', params => exceptions.push(params.exceptionDetails.text + ' ' + (params.exceptionDetails.exception?.description || '')));
     cdp.on('Log.entryAdded', params => logs.push({ level: params.entry.level, text: params.entry.text, url: params.entry.url }));
@@ -369,6 +371,258 @@ async function main() {
         return labels.every(Boolean) && new Set(labels).size === labels.length;
       }), entries.map(entry => entry.buttons.map(button => button.label)));
     };
+    const pressKey = async (key, code, keyCode, text = '') => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, ...(text ? { text, unmodifiedText: text } : {}) });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    };
+    const pressTab = () => pressKey('Tab', 'Tab', 9);
+    const pressEnter = () => pressKey('Enter', 'Enter', 13, '\r');
+    const activeElement = () => evaluate(`(() => {
+      const el = document.activeElement;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        id: el.id || '', tag: el.tagName,
+        text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80),
+        label: el.getAttribute('aria-label') || '',
+        width: Math.round(rect.width), height: Math.round(rect.height),
+        outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth) || 0,
+      };
+    })()`);
+    const focusElement = id => evaluate(`(() => {
+      const el = document.getElementById(${JSON.stringify(id)});
+      if (!el) return { error: 'missing' };
+      el.focus({ preventScroll: true });
+      return { active: document.activeElement === el, id: el.id };
+    })()`);
+    const mainMeasure = () => evaluate(`(() => {
+      const detail = selector => {
+        const el = document.querySelector(selector);
+        if (!el || el.hidden || el.closest('[hidden]')) return null;
+        const rect = el.getBoundingClientRect();
+        return { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), bottom: Math.round(rect.bottom), width: Math.round(rect.width), height: Math.round(rect.height), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+      };
+      const bad = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('[hidden]')) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && (rect.right > innerWidth + 1 || rect.left < -1)) {
+          bad.push({ tag: el.tagName, id: el.id, text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 30), left: Math.round(rect.left), right: Math.round(rect.right) });
+        }
+      }
+      return {
+        innerWidth, scrollWidth: document.documentElement.scrollWidth, bodyScrollWidth: document.body.scrollWidth,
+        badCount: bad.length, bad: bad.slice(0, 12),
+        launcher: detail('#launcher'), entry: detail('#entry-form-panel'), atlas: detail('#atlas-panel'),
+        roseField: detail('#rose-field'), worldCanvas: detail('#world-canvas'), fieldCanvas: detail('#field-canvas'),
+        worldControls: [...document.querySelectorAll('.world-controls > div')].filter(el => !el.closest('[hidden]')).map(el => {
+          const rect = el.getBoundingClientRect();
+          return { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), bottom: Math.round(rect.bottom), width: Math.round(rect.width) };
+        }),
+        fieldSelection: detail('.field-selection-grid'),
+      };
+    })()`);
+    const checkNoOverflow = (width, label, data) => {
+      check(`${width} ${label}: no horizontal scroll`, data.scrollWidth <= data.innerWidth && data.bodyScrollWidth <= data.innerWidth, { document: data.scrollWidth, body: data.bodyScrollWidth, innerWidth: data.innerWidth });
+      check(`${width} ${label}: no edge overflow`, data.badCount === 0, data.bad);
+      if (data.worldCanvas) check(`${width} ${label}: the world canvas stays in view`, data.worldCanvas.left >= 0 && data.worldCanvas.right <= data.innerWidth && data.worldCanvas.width > 200, data.worldCanvas);
+      if (data.fieldCanvas) check(`${width} ${label}: the field canvas stays in view`, data.fieldCanvas.left >= 0 && data.fieldCanvas.right <= data.innerWidth && data.fieldCanvas.width > 200, data.fieldCanvas);
+    };
+    const canvasPixels = selector => evaluate(`(() => {
+      const canvas = document.querySelector(${JSON.stringify(selector)});
+      if (!canvas) return { error: 'missing' };
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let opaque = 0;
+      for (let index = 3; index < data.length; index += 4000) if (data[index]) opaque++;
+      return { width: canvas.width, height: canvas.height, opaque };
+    })()`);
+    const accessibleNames = () => evaluate(`(() => {
+      const label = id => {
+        const el = document.getElementById(id);
+        return el ? { labels: [...el.labels || []].map(node => node.textContent.trim()), aria: el.getAttribute('aria-label') || '' } : null;
+      };
+      return {
+        name: label('name'), build: label('build'), seed: label('seed'),
+        worldX: label('world-x'), fieldObject: label('field-object'), fieldDestination: label('field-destination'),
+        worldCanvas: label('world-canvas'), fieldCanvas: label('field-canvas'),
+        emptyButtons: [...document.querySelectorAll('#game button')].filter(button => !button.hidden && button.offsetParent !== null && !button.textContent.trim() && !button.getAttribute('aria-label')).map(button => button.id || button.textContent),
+      };
+    })()`);
+    const runMain = async (width, label) => {
+      const height = width > 760 ? 900 : 844;
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await cdp.send('Page.bringToFront');
+      await cdp.send('Storage.clearDataForOrigin', { origin: base, storageTypes: 'all' });
+      const current = await evaluate('({ path: location.pathname, search: location.search })');
+      const loaded = cdp.waitFor('Page.loadEventFired');
+      if (current.path === '/' && !current.search) await cdp.send('Page.reload', { ignoreCache: true });
+      else await cdp.send('Page.navigate', { url: base + '/' });
+      await loaded;
+      await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden`, `${width} ${label} launcher ready`);
+      check(`${width} ${label}: the launcher starts from a clean browser state`, await evaluate(`document.getElementById('game').hidden && !document.getElementById('entry').hidden`), null);
+      const catalogReady = `window.RoseCreator && window.RoseCreator.ready && document.querySelectorAll('#project-template option').length >= 5`;
+      try {
+        await waitUntil(catalogReady, `${width} ${label} catalog ready`);
+      } catch (error) {
+        const state = await evaluate(`({ error: document.getElementById('error').textContent, ready: Boolean(window.RoseCreator && window.RoseCreator.ready), options: document.querySelectorAll('#project-template option').length })`).catch(() => null);
+        console.error(`CATALOG RETRY ${width} ${label} ` + JSON.stringify(state));
+        const reloaded = cdp.waitFor('Page.loadEventFired');
+        await cdp.send('Page.reload', { ignoreCache: true });
+        await reloaded;
+        await waitUntil(catalogReady, `${width} ${label} catalog ready after reload`);
+      }
+      await sleep(250);
+      await evaluate('document.activeElement && document.activeElement.blur(); true');
+      const exceptionStart = exceptions.length;
+      const consoleErrorStart = consoleMessages.filter(entry => entry.type === 'error').length;
+      const logErrorStart = logs.filter(entry => entry.level === 'error' && !/favicon\.ico/.test(entry.url || '')).length;
+
+      const launcherStops = [];
+      let onNewProject = false;
+      for (let step = 0; step < 10; step++) {
+        await pressTab();
+        const info = await activeElement();
+        if (info) {
+          launcherStops.push(info);
+          if (info.id === 'new-project') { onNewProject = true; break; }
+        }
+      }
+      check(`${width} ${label}: NEW PROJECT is reachable with Tab`, onNewProject, launcherStops.map(entry => entry.id || entry.tag));
+      const newProject = launcherStops.find(entry => entry.id === 'new-project');
+      check(`${width} ${label}: NEW PROJECT shows a focus ring`, Boolean(newProject && newProject.outlineStyle !== 'none' && newProject.outlineWidth >= 1), newProject);
+      await pressEnter();
+      await waitUntil(`!document.getElementById('entry-form-panel').hidden`, `${width} ${label} creation form`);
+      await sleep(250);
+
+      let layout = await mainMeasure();
+      checkNoOverflow(width, `${label} creation`, layout);
+      check(`${width} ${label}: the creation form stays inside its panel`, Boolean(layout.entry && layout.entry.scrollWidth <= layout.entry.clientWidth + 1), layout.entry);
+
+      await focusElement('project-apply');
+      const templateFocus = await activeElement();
+      check(`${width} ${label}: APPLY TEMPLATE takes focus`, Boolean(templateFocus && templateFocus.id === 'project-apply'), templateFocus);
+      await pressEnter();
+      await waitUntil(`document.getElementById('seed').value.length > 0`, `${width} ${label} starter template applied`, 10000);
+      const starterSeed = await evaluate(`document.getElementById('seed').value`);
+      check(`${width} ${label}: a starter template fills the seed`, starterSeed === 'rose-balanced-survey', starterSeed);
+
+      await focusElement('crt');
+      const formStops = [];
+      for (let step = 0; step < 16; step++) {
+        await pressTab();
+        const info = await activeElement();
+        if (info) {
+          formStops.push(info);
+          if (info.id === 'seed') break;
+        }
+      }
+      const formIds = formStops.map(entry => entry.id || entry.tag);
+      check(`${width} ${label}: name, build and seed are in the Tab order`, ['name', 'build', 'seed'].every(id => formIds.includes(id)), formIds);
+      const nameFocus = formStops.find(entry => entry.id === 'name');
+      check(`${width} ${label}: the name field shows a focus ring`, Boolean(nameFocus && nameFocus.outlineStyle !== 'none' && nameFocus.outlineWidth >= 1), nameFocus);
+
+      await focusElement('name');
+      await cdp.send('Input.insertText', { text: `Browser ${width}` });
+      const typedName = await evaluate(`document.getElementById('name').value`);
+      check(`${width} ${label}: typing fills the name`, typedName === `Browser ${width}`, typedName);
+      await evaluate(`(() => {
+        const build = document.getElementById('build');
+        build.value = 'NanoClad Scout';
+        build.dispatchEvent(new Event('change', { bubbles: true }));
+        const seed = document.getElementById('seed');
+        seed.value = ${JSON.stringify(`browser-check-${width}`)};
+        seed.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+
+      await focusElement('entry-submit');
+      const submitFocus = await activeElement();
+      check(`${width} ${label}: CREATE PROJECT takes focus`, Boolean(submitFocus && submitFocus.id === 'entry-submit'), submitFocus);
+      await pressEnter();
+      await waitUntil(`!document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED'`, `${width} ${label} world created`, 30000);
+      await sleep(350);
+      layout = await mainMeasure();
+      checkNoOverflow(width, `${label} after creation`, layout);
+
+      await waitUntil(`!document.getElementById('start').hidden`, `${width} ${label} start control`);
+      await focusElement('start');
+      await pressEnter();
+      await waitUntil(`document.getElementById('start').hidden`, `${width} ${label} world started`, 30000);
+
+      await waitUntil(`!document.getElementById('open-world').hidden`, `${width} ${label} world map control`);
+      await focusElement('open-world');
+      await pressEnter();
+      await waitUntil(`!document.getElementById('atlas-panel').hidden`, `${width} ${label} world map open`);
+      await sleep(500);
+      layout = await mainMeasure();
+      checkNoOverflow(width, `${label} world map`, layout);
+      check(`${width} ${label}: the world canvas has a real size`, Boolean(layout.worldCanvas && layout.worldCanvas.width > 240 && layout.worldCanvas.height > 140), layout.worldCanvas);
+      check(`${width} ${label}: world controls ${width <= 760 ? 'stack' : 'sit side by side'}`, layout.worldControls.length === 2 && (width <= 760 ? layout.worldControls[1].top >= layout.worldControls[0].bottom - 1 : layout.worldControls[1].left >= layout.worldControls[0].right - 1), layout.worldControls);
+      await waitUntil(`(() => { const c = document.getElementById('world-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4000) if (d[i]) return true; return false; })()`, `${width} ${label} world canvas painted`, 10000);
+      const worldPixels = await canvasPixels('#world-canvas');
+      check(`${width} ${label}: the world canvas paints`, worldPixels.opaque > 0, worldPixels);
+
+      await focusElement('world-canvas');
+      const worldFocus = await activeElement();
+      check(`${width} ${label}: the world canvas is focusable and named`, Boolean(worldFocus && worldFocus.id === 'world-canvas' && /^World map/.test(worldFocus.label)), worldFocus);
+      check(`${width} ${label}: the world canvas shows a focus ring`, Boolean(worldFocus && worldFocus.outlineStyle !== 'none' && worldFocus.outlineWidth >= 1), worldFocus);
+      await pressTab();
+      const afterWorldCanvas = await activeElement();
+      check(`${width} ${label}: Tab leaves the world canvas for a visible control`, Boolean(afterWorldCanvas && afterWorldCanvas.id !== 'world-canvas' && afterWorldCanvas.width > 0 && afterWorldCanvas.height > 0), afterWorldCanvas);
+
+      const point = await evaluate(`(() => {
+        const x = document.getElementById('world-x'), y = document.getElementById('world-y');
+        x.value = '-9.8'; x.dispatchEvent(new Event('input', { bubbles: true }));
+        y.value = '3.2'; y.dispatchEvent(new Event('input', { bubbles: true }));
+        return [x.value, y.value];
+      })()`);
+      check(`${width} ${label}: the coordinate inputs accept the test point`, point[0] === '-9.8' && point[1] === '3.2', point);
+      await focusElement('world-point-go');
+      await pressEnter();
+      await waitUntil(`/TRAVEL|ARRIV/i.test(document.getElementById('world-travel-status').textContent)`, `${width} ${label} travel started`, 15000);
+      await waitUntil(`/ARRIV/i.test(document.getElementById('world-travel-status').textContent)`, `${width} ${label} travel arrived`, 45000);
+      const route = await evaluate(`({ status: document.getElementById('world-travel-status').textContent, detail: document.getElementById('route-status').textContent })`);
+      check(`${width} ${label}: the host reports the arrival point`, /ARRIV/i.test(route.status) && /WORLD \[-9\.80,3\.20\]/.test(route.detail), route);
+
+      await focusElement('world-enter');
+      await pressEnter();
+      await waitUntil(`!document.getElementById('rose-field').hidden && document.getElementById('atlas-panel').hidden`, `${width} ${label} local field`, 30000);
+      await sleep(500);
+      layout = await mainMeasure();
+      checkNoOverflow(width, `${label} local field`, layout);
+      check(`${width} ${label}: the field canvas has a real size`, Boolean(layout.fieldCanvas && layout.fieldCanvas.width > 240 && layout.fieldCanvas.height > 140), layout.fieldCanvas);
+      check(`${width} ${label}: the field selection grid stays inside the page`, Boolean(layout.fieldSelection && layout.fieldSelection.scrollWidth <= layout.fieldSelection.clientWidth + 1), layout.fieldSelection);
+      await waitUntil(`(() => { const c = document.getElementById('field-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4000) if (d[i]) return true; return false; })()`, `${width} ${label} field canvas painted`, 15000);
+      const fieldPixels = await canvasPixels('#field-canvas');
+      check(`${width} ${label}: the field canvas paints`, fieldPixels.opaque > 0, fieldPixels);
+
+      await focusElement('field-canvas');
+      const fieldFocus = await activeElement();
+      check(`${width} ${label}: the field canvas is focusable and named`, Boolean(fieldFocus && fieldFocus.id === 'field-canvas' && /^Isometric hex field/.test(fieldFocus.label)), fieldFocus);
+      check(`${width} ${label}: the field canvas shows a focus ring`, Boolean(fieldFocus && fieldFocus.outlineStyle !== 'none' && fieldFocus.outlineWidth >= 1), fieldFocus);
+      await pressKey('2', 'Digit2', 50);
+      await waitUntil(`document.getElementById('cursor-interact').getAttribute('aria-pressed') === 'true'`, `${width} ${label} key 2`, 5000);
+      await pressKey('1', 'Digit1', 49);
+      await waitUntil(`document.getElementById('cursor-move').getAttribute('aria-pressed') === 'true'`, `${width} ${label} key 1`, 5000);
+      const hint = await evaluate(`document.getElementById('field-cursor-hint').textContent`);
+      check(`${width} ${label}: key 1 restores the MOVE hint`, /MOVE/.test(hint), hint);
+      await pressTab();
+      const afterFieldCanvas = await activeElement();
+      check(`${width} ${label}: Tab leaves the field canvas for a visible control`, Boolean(afterFieldCanvas && afterFieldCanvas.id !== 'field-canvas' && afterFieldCanvas.width > 0 && afterFieldCanvas.height > 0), afterFieldCanvas);
+
+      const named = await accessibleNames();
+      check(`${width} ${label}: the name and seed fields have labels`, Boolean(named.name && named.name.labels.some(text => /Your name/.test(text)) && named.seed && named.seed.labels.some(text => /World seed/.test(text))), named);
+      check(`${width} ${label}: both canvases have accessible names`, Boolean(named.worldCanvas && /World map/.test(named.worldCanvas.aria) && named.fieldCanvas && /Isometric hex field/.test(named.fieldCanvas.aria)), named);
+      check(`${width} ${label}: no visible game button lacks a name`, named.emptyButtons.length === 0, named.emptyButtons);
+      check(`${width} ${label}: the scene and destination selectors have labels`, Boolean(named.fieldObject && /Scene objects/.test(named.fieldObject.labels.join(' ')) && named.fieldDestination && /Walkable destination/.test(named.fieldDestination.labels.join(' '))), named);
+
+      const exceptionNow = exceptions.length;
+      const consoleErrorNow = consoleMessages.filter(entry => entry.type === 'error').length;
+      const logErrorNow = logs.filter(entry => entry.level === 'error' && !/favicon\.ico/.test(entry.url || '')).length;
+      check(`${width} ${label}: no page console error or exception`, exceptionNow === exceptionStart && consoleErrorNow === consoleErrorStart && logErrorNow === logErrorStart, { exceptions: exceptions.slice(exceptionStart), consoleMessages: consoleMessages.filter(entry => entry.type === 'error'), logs: logs.filter(entry => entry.level === 'error') });
+    };
+
     const getPack = async () => {
       const response = await fetchWithTimeout(base + '/lore-pack.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('GET /lore-pack.json failed: ' + response.status);
@@ -522,12 +776,14 @@ async function main() {
 
     await runWidth(390);
     await runWidth(320);
+    await runMain(1440, 'desktop');
+    await runMain(390, 'mobile');
 
     const relevantLogs = logs.filter(entry => !/favicon\.ico/.test(entry.url || ''));
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: lore edit/delete browser check — ${checks.length} checks at 390px and 320px.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.`;
   } finally {
     await cleanup();
   }

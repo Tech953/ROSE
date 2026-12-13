@@ -1,5 +1,6 @@
 # Unreleased
 
+- Drive the main interface in Chromium, not only the lore page: the existing required browser job now opens **NEW PROJECT** and a starter template by keyboard, checks the creation Tab order and focus rings, creates and starts a world, opens the world map, travels to a coordinate, enters the local field, and checks canvas paint, responsive control stacking, accessible names and the 1/2 cursor keys at 1440×900 and 390×844. The lore flow still runs at 390 and 320 pixels, and the job keeps its name so the branch-protection context does not change.
 - Use one browser module, `rose/static/survey-format.js`, for Rose-survey v1 validation in the game panel and the trace page; both pages load it before their own script, and the checks, refusals and display-only behavior are unchanged.
 - Load an exported `Rose-survey` into the game's continental panel as a display-only map: validate v1 in the browser at 4 MiB and 1–200 features, redraw its geometry and paper contour, and keep every route, destination and saved world unchanged; a rejected file leaves the current map in place.
 - Pin the whole starting field for the shipped balanced-survey project: a reference record covers the atlas grid, all landmark routes, public works, local scenes and starting actors, with a test and a tool to check or update it.

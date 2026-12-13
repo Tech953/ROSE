@@ -98,7 +98,10 @@ jobs:
           "$chrome" --version
           echo "ROSE_CHROME=$chrome" >> "$GITHUB_ENV"
 
-      - name: Run the lore edit and delete check
+      # This job also covers the main creation, travel and field flows at
+      # 1440 and 390 pixels with keyboard focus. Its displayed name stays for
+      # the required-check rule; do not rename it without updating protection.
+      - name: Run the browser layout and keyboard checks
         working-directory: rose
         run: bun tests/ui-lore-edit-browser.cjs
 
