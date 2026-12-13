@@ -7,7 +7,7 @@ Pull request [7](https://github.com/Tech953/ROSE/pull/7) was the first change to
 
 The regenerated fixture changed only the `world` section hash (`424d169081a3…` to `14b6ce79c39c…`) and the overall hash (`10138666ae31…` to `c9e5bd399a35…`). The section count (118), the actor count (9) and the grid count (925) stayed the same. To prove the move is exactly the perk layer, the current world was rebuilt, the `perks` key was removed from each player character record and its `schema` set back to 2; that record hashed to the old `424d169081a3…`, so no other field moved.
 
-Validation: `python -m unittest tests.test_projects tests.test_fidelity_baseline -v` passed 16 tests, including the updated schema assertion and the baseline comparison. `python tools/fidelity_baseline.py` matches 118 sections at `sha256 c9e5bd399a35…`.
+Validation: `python -m unittest tests.test_projects tests.test_fidelity_baseline -v` passed 16 tests, including the updated schema assertion and the baseline comparison. `python tools/fidelity_baseline.py` matches 118 sections at `sha256 c9e5bd399a35…`. On pull request head `47b644c` and on merge commit `a539910`, all five CI checks passed, including **Whole engine Python tests** with both repaired modules.
 
 # Admin enforcement on main — validation (13 December 2026)
 
@@ -25,7 +25,7 @@ remote: - 5 of 5 required status checks are expected.
 
 `origin/main` and local `main` stayed at `7f6ba21` after the attempt. An administrator therefore cannot push a commit to `main` without the checks.
 
-Consequence: a push to `main` is accepted only when its head commit already carries all five successful checks. A new commit carries none, and a push run cannot start before the push is accepted, so the practical path is a pull request whose head passes all five checks; the pull request run supplies them. A commit that already passed all five on a branch can also be pushed directly, and the rule still applies. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green.
+Consequence: a new commit cannot be pushed directly to `main` because it carries no checks, and a push run cannot start before the push is accepted. Changes therefore arrive through a pull request whose head passes all five checks; the pull request run supplies them. If a job name changes, update the required checks first; a pull request that renames a required job cannot merge until the rule lists the new name and it is green. Repository administrators can still change or delete the rule through the repository settings or the API; the rule governs pushes and merges, not the settings.
 
 With the rule enforced, pull request 7 returned `mergeable: true` and `mergeable_state: blocked` while **Whole engine Python tests** failed; its own unrelated changes were docs and a comment, so the administrator credential could not merge it. The connected credential has admin permission on the repository, so GitHub permissions did not stop the change. Not covered: a second account, a fork pull request, and an attempted merge with a red check after enforcement; the earlier probe record below shows the blocked merge state before enforcement.
 
