@@ -7,7 +7,7 @@ import companions
 import generation
 import lore
 
-ACTS={'goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','contract','survey','talk','train'}
+ACTS={'goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','contract','survey','talk','train','perk'}
 PERSONAS={
  'thorns':('Iri Thread','THORNS fabricator','THORNS','practical, reciprocal','We stitch a route into every layer. Tell me what you can carry, and what you need to leave behind.'),
  'arcturion':('Sen Ledger','contract keeper','THORNS','measured, welcoming','A contract should say what will be done, where, and for whom. Your name belongs beside your actual commitment.'),
@@ -170,6 +170,12 @@ def handle(w,p,intent,raw,engine):
   p['xp']-=3;skills[target]=current+1
   out='You spend 3 experience on '+chars.SKILLS[target]['label']+'; proficiency is now '+str(current+1)+'/3. The change applies to later checks.'
   time=True
+ elif op=='perk':
+  require(target in chars.PERKS,'Name a registered perk, for example perk keen_senses.')
+  perks=chars.ensure(p)['perks'];require(target not in perks,'That perk is already recorded.');require(len(perks)<chars.PERK_LIMIT,'Two perks are the recorded maximum.')
+  require(not perks or p.get('xp',0)>=chars.PERK_XP,'A further perk requires '+str(chars.PERK_XP)+' recorded experience; '+str(p.get('xp',0))+' is recorded.')
+  require(chars.perk_available(p,target),chars.perk_reason(p,target))
+  perks.append(target);out='You record '+chars.PERKS[target]['label']+'. '+chars.PERKS[target]['effect']+'. Perks appear as a separate part of every applicable check.'
  elif op=='study':
   skill='nullsurvey' if p['remote'] else STUDY_SKILLS.get(lm['id'] if lm else '',{'WN_TOWER':'druid','CITY_CLOUD_S':'metallurgy','ENACT_HILLS':'history','AETHERGALE':'aether'}[c['region']])
   if skill=='lifestring':skill='community' # No extraction/resurrection practice is implemented.

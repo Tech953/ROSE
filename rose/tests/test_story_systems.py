@@ -36,7 +36,7 @@ class IntegratedTests(unittest.TestCase):
   self.assertEqual(self.w['tick'],before);self.assertEqual(self.p['pos'],[14,11])
  def test_thorns_template_and_budget_validation(self):
   template=c.default('NanoClad Scout');template['schema']=1;template.pop('role')
-  loaded=c.validate(template,'NanoClad Scout');self.assertEqual(loaded['schema'],2);self.assertEqual(len(c.SKILLS),25)
+  loaded=c.validate(template,'NanoClad Scout');self.assertEqual(loaded['schema'],3);self.assertEqual(len(c.SKILLS),25)
   for attack in ['privilege','points','bool','training']:
    raw=copy.deepcopy(loaded)
    if attack=='privilege':raw['credentials']=['admin.OS']
@@ -88,6 +88,76 @@ class IntegratedTests(unittest.TestCase):
  def test_survival_recovery_never_claims_route_arrival(self):
   self.p['route']=[[-10,2]];self.p['destination']='A different site';self.p.update(health=1,thirst=100)
   out=self.act('travel next');self.assertEqual(self.p['pos'],g.SPAWN);self.assertNotIn('reached the registered route destination',out['text'])
+
+class PerkLayerTests(unittest.TestCase):
+ def setUp(self):
+  dice=patch('world.secrets.randbelow',return_value=19);dice.start();self.addCleanup(dice.stop)
+  self.w=w.new_world('perk-layer');self.w['code']='PERK';self.w['started']=True
+  self.p=w.add_player(self.w,'Joss','Fractech Archivist')
+ def act(self,text):
+  intent,error=w.parse(text);self.assertIsNone(error,text);return w.act(self.w,self.p,intent,text)
+ def test_default_and_starting_validation(self):
+  self.assertEqual(c.default()['perks'],[])
+  raw=c.default('Fractech Archivist');raw['perks']=['keen_senses']
+  self.assertEqual(c.validate_starting(raw)['perks'],['keen_senses'])
+  with self.assertRaisesRegex(ValueError,'Body 3'):c.validate_starting(dict(raw,perks=['iron_will']))
+  self.assertEqual(c.validate_starting(dict(raw,perks=['iron_will'],skills={'fieldcraft':2}))['perks'],['iron_will'])
+  legacy=c.default('Fractech Archivist');legacy['schema']=1;legacy.pop('perks')
+  self.assertEqual(c.validate_starting(legacy)['perks'],[])
+  with self.assertRaisesRegex(ValueError,'at most one starting perk'):c.validate_starting(dict(raw,perks=['keen_senses','iron_will']))
+  with self.assertRaisesRegex(ValueError,'registered perks'):c.validate(dict(raw,perks=['unknown']))
+  with self.assertRaisesRegex(ValueError,'registered perks'):c.validate(dict(raw,perks=['keen_senses','keen_senses']))
+  with self.assertRaisesRegex(ValueError,'registered perks'):c.validate(dict(raw,perks=[['keen_senses']]))
+  self.assertTrue(all(spec.get('check') for spec in c.PERKS.values()),'Every registered perk has a check effect')
+  bad=dict(character=c.default('Fractech Archivist'),xp=0,credentials=[],loadout=[])
+  bad['character']['perks']='keen_senses';c.ensure(bad);self.assertEqual(bad['character']['perks'],[])
+  bad['character']['perks']=['keen_senses','keen_senses'];c.ensure(bad);self.assertEqual(bad['character']['perks'],[])
+ def test_keen_senses_adds_one_percept_point_only(self):
+  base=c.bonus(self.p,'percept','percept');self.p['character']['perks']=['keen_senses'];after=c.bonus(self.p,'percept','percept')
+  self.assertEqual(after['total'],base['total']+1);self.assertEqual(after['perk_labels'],['Keen Senses +1 Percept'])
+  self.assertEqual(c.bonus(self.p,'tech','fractech')['perks'],0)
+ def test_iron_will_reduces_conditions_by_one(self):
+  self.p.update(sleep=75,injuries=['strained leg'],ailments=['particulate irritation'])
+  self.assertEqual(c.bonus(self.p,'tech','medtech')['conditions'],3)
+  self.p['character']['perks']=['iron_will'];after=c.bonus(self.p,'tech','medtech')
+  self.assertEqual(after['conditions'],2);self.assertEqual(after['conditions_raw'],3);self.assertEqual(after['perk_labels'],['Iron Will: conditions 3 → 2'])
+ def test_second_perk_needs_experience_and_a_prerequisite(self):
+  self.p['character']['perks']=['keen_senses'];self.p['xp']=5
+  with self.assertRaisesRegex(ValueError,'6 recorded experience'):self.act('perk iron_will')
+  self.p['xp']=6
+  with self.assertRaisesRegex(ValueError,'Body 3'):self.act('perk iron_will')
+  self.p['character']['skills']['fieldcraft']=2
+  result=self.act('perk iron_will')
+  self.assertEqual(self.p['character']['perks'],['keen_senses','iron_will']);self.assertEqual(self.p['xp'],6)
+  self.assertIn('Iron Will',result['text'])
+  with self.assertRaisesRegex(ValueError,'already recorded'):self.act('perk keen_senses')
+ def test_first_perk_is_free_when_creation_skipped(self):
+  self.p['character']['perks']=[];self.p['xp']=0;self.p['character']['skills']['fieldcraft']=2
+  self.act('perk iron_will')
+  self.assertEqual(self.p['character']['perks'],['iron_will']);self.assertEqual(self.p['xp'],0)
+  with self.assertRaisesRegex(ValueError,'6 recorded experience'):self.act('perk keen_senses')
+  self.p['xp']=6;self.act('perk keen_senses')
+  self.assertEqual(self.p['character']['perks'],['iron_will','keen_senses'])
+ def test_first_perk_after_creation_still_needs_its_requirement(self):
+  self.p['character']['perks']=[];self.p['xp']=0
+  with self.assertRaisesRegex(ValueError,'Body 3'):self.act('perk iron_will')
+  self.assertEqual(self.p['character']['perks'],[])
+  self.p['character']['skills']['fieldcraft']=2
+  self.act('perk iron_will')
+  self.assertEqual(self.p['character']['perks'],['iron_will']);self.assertEqual(self.p['xp'],0)
+ def test_parser_accepts_ids_and_labels(self):
+  self.assertEqual(w.parse('perk keen_senses')[0],dict(action='perk',target='keen_senses'))
+  self.assertEqual(w.parse('perk iron will')[0],dict(action='perk',target='iron_will'))
+ def test_checks_print_and_record_the_perk_part(self):
+  self.p['character']['perks']=['keen_senses'];w.local(self.w,self.p)['food']=5
+  ok,mechanics=w.check(self.w,self.p,'percept',9,'resource')
+  self.assertTrue(ok);self.assertIn('perk +1 (Keen Senses +1 Percept)',mechanics)
+  self.assertEqual(self.p['last_check']['perks'],1);self.assertEqual(self.p['last_check']['perk_labels'],['Keen Senses +1 Percept'])
+ def test_iron_will_check_records_raw_and_effective_conditions(self):
+  self.p['character']['perks']=['iron_will'];self.p.update(sleep=75,injuries=['strained leg'],ailments=['particulate irritation'])
+  ok,mechanics=w.check(self.w,self.p,'tech',9,'medtech')
+  self.assertTrue(ok);self.assertEqual(self.p['last_check']['conditions_raw'],3);self.assertEqual(self.p['last_check']['conditions'],2)
+  self.assertIn('Iron Will: conditions 3 → 2',mechanics)
 
 class IntegratedPersistenceTests(unittest.TestCase):
  def setUp(self):

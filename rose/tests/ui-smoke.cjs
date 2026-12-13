@@ -63,10 +63,14 @@ async function main(){
   assert.equal(Number(get('rule-combat-sight_rise').value),2);
   assert.equal(Number(get('rule-combat-facing_bonus').value),1);
   assert.match(get('launcher-engine').textContent,/23 VARIABLES/);
-  get('char-appearance').value='A repaired coat with rose seams';get('char-voice').value='Quiet, exact sentences';get('char-goal').value='Leave dependable public works';
+  get('build').value='Fractech Archivist';get('build').onchange();
+  const perkOptions=get('char-perk').children;
+  assert.equal(perkOptions.find(o=>o.value==='iron_will').disabled,true,'Iron Will is disabled until its requirement is met');
+  assert.equal(perkOptions.find(o=>o.value==='keen_senses').disabled,false,'Keen Senses meets the starting requirement');
+  get('char-appearance').value='A repaired coat with rose seams';get('char-voice').value='Quiet, exact sentences';get('char-goal').value='Leave dependable public works';get('char-perk').value='keen_senses';const perkBundle=context.RoseCreator.bundle();assert.equal(perkBundle.character.perks.join(','),'keen_senses');assert.throws(()=>context.RoseCreator.applyBundle({...perkBundle,character:{...perkBundle.character,perks:['keen_senses','iron_will']}}),/at most one starting perk/);assert.throws(()=>context.RoseCreator.applyBundle({...perkBundle,character:{...perkBundle.character,perks:['iron_will']}}),/Body 3/);
   get('rule-generation-hostility').value=100;ids.name.value='Rose Explorer';ids.seed.value='ui-rose';await ids['join-form'].requestSubmit();
   assert.equal(ids.game.hidden,false,ids.error.textContent);assert.equal(read().engine_rules.generation.hostility,100);assert.equal(Object.keys(read().scene.tiles).length,127);assert.match(ids['field-mode'].textContent,/EXPLORATION/);assert.ok(Object.values(read().scene.tiles).some(t=>!t.explored),'Distant hexes start unexplored');
-  assert.equal(ids['companion-candidates'].children.length,2);assert.ok(ids['character-sheet'].children.some(n=>n.textContent.includes('rose seams')));
+  assert.equal(ids['companion-candidates'].children.length,2);assert.ok(ids['character-sheet'].children.some(n=>n.textContent.includes('rose seams')));assert.deepEqual(read().character_sheet.perks,['keen_senses']);assert.ok(ids['character-sheet'].children.some(n=>n.textContent.includes('Keen Senses (+1 Percept checks)')));
   await ids.start.click();assert.equal(ids.start.hidden,true);
   const mine=read().scene.units.find(u=>u.mine).pos;assert.equal(read().scene.tiles[mine.join(',')].sight,true,'Your own hex is visible');
   context.RoseField.select({type:'hex',pos:mine});assert.match(ids['field-selection'].textContent,/LINE OF SIGHT CLEAR/);

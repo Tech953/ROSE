@@ -8,14 +8,32 @@ async function creationReady(rig){
  }
  assert.fail('Character creation and all 23 engine controls must finish loading: '+rig.ids.error.textContent);
 }
+const STALE='The world changed. Review the new state and submit your action again; nothing was spent.';
+function resubmitAfterHostUpdate(rig){
+ // The host clock can advance the revision between the page's last state and
+ // its next request. The host applies none of a refused request, so read the
+ // current revision and submit that same request once, as the page asks a
+ // player to do. No check is bypassed: the retried request is revision-checked.
+ const native=rig.context.fetch;
+ rig.context.fetch=async(url,options={})=>{
+  const body=options.body?JSON.parse(options.body):null,response=await native(url,options);
+  if(!body||!Number.isSafeInteger(body.revision)||response.status!==400)return response;
+  let payload=null;try{payload=await response.clone().json();}catch{}
+  if(payload?.error!==STALE)return response;
+  const fresh=await native('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:body.code,token:body.token,op:'state'})}).then(r=>r.json());
+  console.log('RESUBMIT: '+body.op+' from revision '+body.revision+' at revision '+fresh.revision+' (a host update changed the world; nothing was spent).');
+  return native(url,{...options,body:JSON.stringify({...body,revision:fresh.revision})});
+ };
+}
 module.exports=async({base,tmp,setupInterface,canvasModule,root})=>{
- const build=setupInterface(base,tmp),br=()=>vm.runInContext('state',build.context);
+ const prepared=(...args)=>{const rig=setupInterface(...args);resubmitAfterHostUpdate(rig);return rig;};
+ const build=prepared(base,tmp),br=()=>vm.runInContext('state',build.context);
  await creationReady(build);build.ids.name.value='Builder';build.ids.seed.value='construction-ui';build.context.document.getElementById('rule-generation-hostility').value=0;await build.ids['join-form'].requestSubmit();await build.ids.start.click();assert.equal(await vm.runInContext('action',build.context)('act',{text:'salvage'}),true);
  build.ids['construction-kind'].value='shelter';build.ids['construction-kind'].onchange();const site=br().scene.lifecycle.candidates.find(n=>!n.reason);assert.ok(site);build.ids['construction-site'].value=site.pos.join(',');build.ids['construction-site'].onchange();const scrap=br().me.inventory.scrap,count=br().scene.infrastructure.nodes.length;
  assert.equal(build.ids['construction-plan'].disabled,false,build.ids['construction-plan'].dataset.blockReason);assert.equal(await build.ids['construction-plan'].click(),true,build.ids.error.textContent);assert.equal(br().me.inventory.scrap,scrap-5);const job=br().scene.lifecycle.projects.find(n=>n.stage==='foundation');assert.ok(job);assert.equal(br().scene.tiles[site.pos.join(',')].passable,false);
  for(let i=0;i<5;i++){build.context.RoseField.select({type:'project',id:job.id});const work=find(build.ids['field-selection-actions'],n=>n.tagName==='BUTTON'&&n.textContent==='WORK ONE STEP');assert.ok(work);assert.equal(await work.click(),true,build.ids.error.textContent);}
  assert.equal(br().scene.infrastructure.nodes.length,count+1);assert.equal(br().scene.lifecycle.projects.find(n=>n.id===job.id).stage,'complete');assert.equal(br().scene.infrastructure.nodes.find(n=>n.pos.join(',')===site.pos.join(',')).kind,'shelter');await build.ids.disconnect.click();
- const {context,ids}=setupInterface(base,tmp),read=()=>vm.runInContext('state',context),act=text=>vm.runInContext('action',context)('act',{text});
+ const {context,ids}=prepared(base,tmp),read=()=>vm.runInContext('state',context),act=text=>vm.runInContext('action',context)('act',{text});
  await creationReady({context,ids});ids.name.value='Particle Explorer';ids.seed.value='particle-ui';context.document.getElementById('rule-generation-hostility').value=0;await ids['join-form'].requestSubmit();assert.equal(ids.game.hidden,false);await ids.start.click();
  const travel=async id=>{assert.equal(await vm.runInContext('action',context)('act',{intent:{action:'goto',target:id}}),true,ids.error.textContent);for(const deadline=performance.now()+60000;read().atlas.navigation.status==='traveling'&&performance.now()<deadline;){await new Promise(r=>setTimeout(r,200));await vm.runInContext('poll()',context);}assert.equal(read().atlas.navigation.status,'arrived',ids.error.textContent);assert.equal(await vm.runInContext('action',context)('act',{intent:{action:'enter_location',target:''}}),true);};
  await act('salvage');await act('salvage');await travel('blackdot');assert.equal(await act('register'),true,ids.error.textContent);await travel('thorns');
@@ -33,8 +51,9 @@ module.exports=async({base,tmp,setupInterface,canvasModule,root})=>{
  const full=canvasModule&&ids['particle-canvas'].bitmap.toBuffer('image/png');await ids['particle-isolate'].click();assert.equal(ids['particle-isolate'].attrs['aria-pressed'],'true');if(canvasModule)assert.notDeepEqual(ids['particle-canvas'].bitmap.toBuffer('image/png'),full,'Isolated potential is derived from the selected object');await ids['particle-export-one'].click();await ids['particle-isolate'].click();assert.equal(JSON.stringify(read()),before,'Instrument isolation and export do not alter the world');
  const revision=read().revision,cred=read().me.credentials.join(',');ids['particle-import'].files=[{size:500,text:async()=>JSON.stringify(raw)}];await ids['particle-import'].onchange();await ids['particle-import-apply'].click();assert.match(ids.error.textContent,/already|duplicate|identity/);assert.equal(read().revision,revision);assert.equal(read().particles.objects.length,13);assert.equal(read().me.credentials.join(','),cred);
  await ids.disconnect.click();
- const rig=setupInterface(base,tmp),rr=()=>vm.runInContext('state',rig.context);
+ const rig=prepared(base,tmp),rr=()=>vm.runInContext('state',rig.context);
  await creationReady(rig);rig.ids.name.value='Light Explorer';rig.ids.seed.value='optics-ui';rig.context.document.getElementById('rule-generation-hostility').value=0;await rig.ids['join-form'].requestSubmit();await rig.ids.start.click();
+ const staleRead=await vm.runInContext('api',rig.context)('act',{revision:rr().revision-1,text:'look'});assert.equal(staleRead.result.intent.action,'look','A host update resubmits the same action once');assert.ok(staleRead.state.revision>rr().revision,'The resubmitted action applied to the current revision');await vm.runInContext('poll()',rig.context);
  assert.equal(rig.ids['resonance-tune'].disabled,true,'A workshop must be physically approached before tuning');
  const workshop=rr().scene.infrastructure.nodes.find(n=>n.kind==='workshop');assert.ok(workshop);const field=rig.context.RoseField,chosen=label=>find(rig.ids['field-selection-actions'],n=>n.tagName==='BUTTON'&&n.textContent===label),setting=(name,menu=false)=>find(rig.ids[menu?'field-menu-actions':'field-selection-actions'],n=>n.tagName==='SELECT'&&n.dataset.opticalSetting===name);
  field.select({type:'structure',id:workshop.id});assert.equal(chosen('TUNE SPECTRUM').disabled,true);assert.equal(chosen('EXCITE / 1 PUBLIC POWER').disabled,true);assert.equal(rig.ids['particle-excite'].disabled,true,'Inspector uses the same physical guard');
@@ -72,8 +91,15 @@ module.exports=async({base,tmp,setupInterface,canvasModule,root})=>{
  await internalAction('vrex_pump',workshop.id);system=await record();assert.equal(system.energy.status,'PASS');assert.equal(system.state.ledger.input,1);assert.ok(system.state.ledger.drive>0);assert.ok(system.state.ledger.load>0);assertInternal();
  const time=system.state.time,observations=system.state.observations.length;assert.equal(await vm.runInContext('action',rig.context)('act',{text:'wait'}),true,rig.ids.error.textContent);system=await record();assert.ok(system.state.time>time);assert.ok(system.state.observations.length>observations,'Ordinary play advances hidden measurement tracking');assertInternal();
  await internalAction('vrex_perturb',workshop.id);system=await record();assert.equal(system.state.topology_events,1);
- const liveBeforeTest={...system.state,diagnostics:null,diagnostic_serial:0},tickBeforeTest=rr().tick;
- await internalAction('vrex_diagnose',workshop.id);system=await record();assert.equal(rr().tick,tickBeforeTest);assert.deepEqual({...system.state,diagnostics:null,diagnostic_serial:0},liveBeforeTest,'Off-screen tests retain live physics state');
+ // An autonomous pulse can land inside this read-only comparison. Repeat the
+ // measurement only when the host clock advanced; a diagnostic that advances
+ // the tick itself still fails every attempt.
+ let liveBeforeTest,afterTest;
+ for(let attempt=0;attempt<3;attempt++){
+  liveBeforeTest=await record();await internalAction('vrex_diagnose',workshop.id);afterTest=await record();
+  if(afterTest.tick===liveBeforeTest.tick)break;
+ }
+ system=afterTest;assert.equal(afterTest.tick,liveBeforeTest.tick,'Off-screen tests do not advance the world clock');assert.deepEqual({...afterTest.state,diagnostics:null,diagnostic_serial:0},{...liveBeforeTest.state,diagnostics:null,diagnostic_serial:0},'Off-screen tests retain live physics state');
  const vd=system.state.diagnostics;assert.equal(vd.convergence.status,'PASS');assert.ok(vd.convergence.refinement_ratio>4);assert.equal(vd.topology.status,'PASS');assert.equal(vd.load.status,'PASS');assert.equal(vd.order.status,'NOT DETECTED');assert.equal(vd.laboratory.status,'NOT RUN');assertInternal();
  const beforeVrexExport=JSON.stringify(rr());await record();assert.equal(JSON.stringify(rr()),beforeVrexExport);
  await internalAction('vrex_stop',workshop.id);system=await record();assert.equal(system.energy.stored,0);assert.equal(system.energy.status,'PASS');

@@ -132,7 +132,7 @@ def request(d):
         result=world.particles.import_objects(w,p,d.get('data'),world);w['revision']+=1
     elif op=='character':
         world.require(not w['started'],'Character editing locks when the expedition begins.')
-        p['character']=characters.validate(d.get('character'),d.get('build',p['build']));p['build']=p['character']['role'];w['revision']+=1;result=None
+        p['character']=characters.validate_starting(d.get('character'),d.get('build',p['build']));p['build']=p['character']['role'];w['revision']+=1;result=None
     elif op=='act':
         raw=d.get('text','');world.require(isinstance(raw,str) and len(raw)<=1200,'Action text is too long.')
         intent=d.get('intent')

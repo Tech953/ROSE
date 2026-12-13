@@ -143,7 +143,7 @@ def validate_project(raw):
     document['profile'] = profile
     document['rules'] = validate(raw.get('rules'))
     if 'character' in raw:
-        document['character'] = characters.validate(raw['character'])
+        document['character'] = characters.validate_starting(raw['character'])
     return document
 
 

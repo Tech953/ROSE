@@ -90,13 +90,17 @@ def resolve(w, subject, stat, dc, skill, engine, context=None):
                   success=success,grade=grade,faction=f['faction'],reputation=f['reputation'],context=f['situation'],
                   reasons=f['reasons'],trust=f['trust'],attitude=f['attitude'],support=len(f['helpers']),helpers=f['helpers'],
                   attribute=f['parts']['attribute'],training=f['parts']['training'],equipment=f['parts']['equipment'],
-                  experience=f['parts']['experience'],conditions=f['parts']['conditions'],fatigue=f['fatigue'])
+                  experience=f['parts']['experience'],conditions=f['parts']['conditions'],
+                  conditions_raw=f['parts'].get('conditions_raw',f['parts']['conditions']),perks=f['parts'].get('perks',0),
+                  perk_labels=f['parts'].get('perk_labels',[]),fatigue=f['fatigue'])
     subject['last_check']=record
     subject.setdefault('check_log',[]).append(copy.deepcopy(record));subject['check_log']=subject['check_log'][-60:]
     subject.setdefault('_checks',[]).append(record)
+    perk=f['parts'].get('perks',0);perk_labels=f['parts'].get('perk_labels',[])
+    perk_text=f"perk +{perk}"+(f" ({', '.join(perk_labels)})" if perk_labels else '')
     mechanics = (f"D20 {die} + {bonus} {f['stat']} vs {dc}: {grade}. {characters.SKILLS[skill]['label']}. "
                  f"Attribute {f['parts']['attribute']}, training {f['parts']['training']}, equipment {f['parts']['equipment']}, "
-                 f"experience {f['parts']['experience']}, conditions −{f['parts']['conditions']}, fatigue {f['fatigue']}; "
+                 f"experience {f['parts']['experience']}, conditions −{f['parts']['conditions']}, {perk_text}, fatigue {f['fatigue']}; "
                  f"reputation {f['reputation']:+} [{f['faction']}], context {f['situation']:+} ({', '.join(f['reasons']) or 'ordinary conditions'}), "
                  f"trust {f['trust']:+}, attitude {f['attitude']:+}, companion support +{len(f['helpers'])}.")
     return success, mechanics

@@ -44,7 +44,7 @@ DIRS = {'north':(0,-1),'east':(1,0),'south':(0,1),'west':(-1,0)}
 ALIASES = {'n':'north','e':'east','s':'south','w':'west'}
 MAX_CELLS = 2048
 MAX_COORD = 10000
-ACTIONS = ['look','inspect','listen','move','forage','water','salvage','restore','plant','shelter','rest','wait','talk','trade','negotiate','help','contract','survey','inventory','map','remote','return','eat','drink','goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','train']
+ACTIONS = ['look','inspect','listen','move','forage','water','salvage','restore','plant','shelter','rest','wait','talk','trade','negotiate','help','contract','survey','inventory','map','remote','return','eat','drink','goto','travel','abandon','fulfill','register','study','install','remove','treat','clinic','provision','dialogue','train','perk']
 ACTIONS += sorted(companions.ACTS | institutions.ACTS | combat.ACTS)
 ACTIONS = sorted(set(ACTIONS) | tactical.ACTS | infrastructure.ACTS | navigation.ACTS | interactions.ACTS | lifecycle.ACTS)
 ACTIONS = sorted(set(ACTIONS) | particles.ACTS | machines.ACTS | materials.ACTS)
@@ -53,7 +53,7 @@ HELP = 'Mapped travel: go to ED.NET; travel next; ask about history; accept deli
 HELP += ' Companions: recruit NAME; speak with NAME about lore; task NAME repair; share NAME water; care for NAME; dismiss NAME. Institutions: business; buy medkit; sell food; work business; inspect infrastructure; operate infrastructure; build relay. Encounters: attack; shoot; guard; parley; flee.'
 HELP += ' Rose field scene: hex 1,-1; engage; end turn; combat care. Generated structures: inspect structure water; repair structure water; draw structure water; toggle structure power; accept infrastructure contract; complete infrastructure contract. Approach structures on the local scene before physical work.'
 HELP += ' World map: world map; go to ED.NET; go to 3.2,4.1; stop travel; resume travel; enter location. Clicking any accessible map point starts continuous travel; local hexes apply inside locations.'
-HELP += ' Progression: train metallurgy spends 3 XP to raise that proficiency by one, to its recorded maximum of 3. Field combat previews both attacks, marks unexplored hexes, and offers SIGHT OVERLAY for cover and line of sight.'
+HELP += ' Progression: train metallurgy spends 3 XP to raise that proficiency by one, to its recorded maximum of 3. Choose one starting perk at creation that meets its listed requirement; perk keen_senses or perk iron_will records a further perk after 6 XP (the first is free if creation skipped it), and each perk lists its requirement. Field combat previews both attacks, marks unexplored hexes, and offers SIGHT OVERLAY for cover and line of sight.'
 HELP += ' Local objects: look at structure water; look at unit NPC_ID; look at hex 1,0; ask NAME to make room. Right-click the local view to cycle cursor modes; hold in Interact mode for the action menu.'
 HELP += ' Environment: inspect environment; tend soil; compost litter. Construction: plan shelter 1,0; work project project-1; cancel project project-1. Reserve materials, approach the site and fit each work stage.'
 HELP += ' Particles: inspect particles; excite particles; tune spectrum cyan steady (or jade/amber/rose/violet and alternating/boundary); quench resonance; sample particle ID; deposit particle ID. Void: prepare void expedition; enter void_null; advance void 0 (or 1, 2); retreat void; return from void. Preparation needs field registration, a sheltered workshop, material resources and local standing.'
@@ -133,7 +133,7 @@ def add_player(w,name,build,character=None):
     require(len(w['players'])<6,'This expedition already has six players.')
     require(isinstance(name,str) and 0<len(name.strip())<=32 and all(ord(c)>=32 for c in name),'Use a name of 1–32 printable characters.')
     require(isinstance(build,str) and (build in BUILDS or build in characters.ROLES),'Choose a valid discipline.')
-    sheet=characters.validate(character,build) if character is not None else characters.default(build)
+    sheet=characters.validate_starting(character,build) if character is not None else characters.default(build)
     p=dict(id=secrets.token_hex(6),token=secrets.token_urlsafe(32),name=name.strip(),build=build,character=sheet,pos=w.get('spawn',[0,0])[:],health=100,energy=100,thirst=0,food_need=0,inventory=dict(food=4,water=5,scrap=3,seed=2),xp=0,karma=0,contract=None,notes=[],remote=False,insights=[],last_result='',last_action=None)
     characters.ensure(p);survival.ensure(p);materials.ensure_gear(p,w['tick']);p['route']=[];p['destination']=None
     p['companions']=[];p['personal_reputation']={};p['check_log']=[]
@@ -298,6 +298,10 @@ def parse(text):
       ('map',r'\b(map|routes|where am i)\b'),('inspect',r'\b(inspect|examine|touch|observe)\b'),
       ('look',r'\b(look|describe|surroundings|help commands)\b'),
     ]
+    perk=re.search(r'\b(?:take |learn |choose )?perk\s+(.+)$',s)
+    if perk:
+        name=geography.norm(perk.group(1));chosen=next((k for k,v in characters.PERKS.items() if name in [geography.norm(k),geography.norm(v['label'])]),perk.group(1).replace(' ','_'))
+        return dict(action='perk',target=chosen),None
     trained=re.search(r'\btrain\s+(?:in\s+)?([a-z_]+)',s)
     if trained:return dict(action='train',target=trained.group(1)),None
     for action,pattern in patterns:

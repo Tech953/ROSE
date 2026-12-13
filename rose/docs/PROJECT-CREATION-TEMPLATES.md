@@ -6,7 +6,7 @@ Added 4 December 2026. This guide covers the **Rose-project v1** creation templa
 
 | Format | Written by | Carries | Never carries |
 | --- | --- | --- | --- |
-| `Rose-character` v2 (also Stem v2, THORNS v1) | **COMPREHENSIVE CHARACTER CREATION → EXPORT TEMPLATE** | One character creation record | Possessions, credentials, XP, world state |
+| `Rose-character` v3 (imports Rose/Stem v2–v3, THORNS v1) | **COMPREHENSIVE CHARACTER CREATION → EXPORT TEMPLATE** | One character creation record with an optional starting perk that meets its listed requirement | Possessions, credentials, XP, world state |
 | `Rose-project` v1 (new) | **NEW WORLD → EXPORT PROJECT TEMPLATE** | Seed, generation profile, all twenty-three variables and the current creation record | An existing world save, seat tokens, earned progress |
 | `Rose-infrastructure-blueprint` v1 | **EXPORT INFRASTRUCTURE** | Seed, rules, local tiles and public works of a running world | Session tokens and character records |
 

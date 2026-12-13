@@ -68,38 +68,80 @@ EQUIPMENT={
  'rest_regulator':dict(label='Rest regulator [adaptation]',skill='fieldcraft'),
  'resonance_link':dict(label='Resonance link [adaptation]',skill='contracts'),
 }
+# Two Academy-style perks adapted to Rose's four attributes. Every effect is a check
+# part, so the resolver can print it and the check record can keep it.
+PERKS={
+ 'keen_senses':dict(label='Keen Senses',category='survival',rarity='common',effect='+1 Percept checks',
+  description='Your attention catches the small detail. Add one point to every check that uses Percept.',
+  requirements=dict(attribute='percept',skill='percept'),requirement='Percept 3 or percept 2',check=dict(stat='percept',bonus=1)),
+ 'iron_will':dict(label='Iron Will',category='combat',rarity='common',effect='Reduce the condition penalty by 1',
+  description='Injuries, ailments and unmet needs penalise checks by one less point, to a minimum of 0.',
+  requirements=dict(attribute='body',skill='fieldcraft'),requirement='Body 3 or fieldcraft 2',check=dict(condition_resist=1)),
+}
+PERK_LIMIT=2
+PERK_XP=6
 def require(ok,msg):
  if not ok:raise ValueError(msg)
 def default(role='Fractech Archivist'):
  role=LEGACY_ROLES.get(role,role);require(role in ROLES,'Unknown discipline.')
- c=dict(schema=2,role=role,origin='WN_TOWER',form='Metal-kin' if role=='Metal-kin Artisan' else FORMS[0],affiliation=AFFILIATIONS[0],affinity=AFFINITIES[0],attributes=copy.deepcopy(ROLES[role]),skills=copy.deepcopy(PRESETS[role]),mod='none')
+ c=dict(schema=3,role=role,origin='WN_TOWER',form='Metal-kin' if role=='Metal-kin Artisan' else FORMS[0],affiliation=AFFILIATIONS[0],affinity=AFFINITIES[0],attributes=copy.deepcopy(ROLES[role]),skills=copy.deepcopy(PRESETS[role]),mod='none',perks=[])
  c.update({k:'' for k in TEXT_LIMITS});c['presentation']='automatic';return c
 def validate(raw,role=None):
  require(type(raw)==dict,'Character must be an object.')
  role=LEGACY_ROLES.get(role or raw.get('role','Fractech Archivist'),role or raw.get('role','Fractech Archivist'))
  c=default(role);allowed=set(c)|{'legacy'};require(set(raw)<=allowed,'Unexpected field: experience, possessions and credentials are server managed.')
- require(type(raw.get('schema',2))==int and raw.get('schema',2) in [1,2],'Unsupported character schema.')
- c.update({k:v for k,v in raw.items() if k!='legacy'});c['schema']=2;c['role']=role
+ require(type(raw.get('schema',2))==int and raw.get('schema',2) in [1,2,3],'Unsupported character schema.')
+ c.update({k:v for k,v in raw.items() if k!='legacy'});c['schema']=3;c['role']=role
  for k,limit in TEXT_LIMITS.items():
   v=c[k];require(isinstance(v,str) and len(v)<=limit and all(ord(ch)>=32 or ch in '\n\t' for ch in v),'Invalid or oversized '+k+'.');c[k]=v.strip()
  for k,values in [('origin',ORIGINS),('form',FORMS),('affiliation',AFFILIATIONS),('affinity',AFFINITIES),('mod',MODS)]:require(isinstance(c[k],str) and c[k] in values,'Invalid '+k+'.')
  require(isinstance(c['presentation'],str) and c['presentation'] in ['automatic',*visuals.CATALOG['profiles']], 'Choose a registered visual presentation.')
  a=c['attributes'];require(type(a)==dict and set(a)==set(ATTRIBUTES) and all(type(v)==int and 1<=v<=4 for v in a.values()) and sum(a.values())==8,'Use four integer attributes 1–4 totaling 8.')
  skills=c['skills'];require(type(skills)==dict and set(skills)<=set(SKILLS) and all(type(v)==int and 0<=v<=3 for v in skills.values()) and sum(skills.values())<=6,'Use proficiency ratings 0–3 totaling at most 6.')
- c['skills']={k:v for k,v in skills.items() if v};return c
+ c['skills']={k:v for k,v in skills.items() if v}
+ perks=c['perks'];require(isinstance(perks,list) and len(perks)<=PERK_LIMIT and all(isinstance(x,str) and x in PERKS for x in perks) and len(set(perks))==len(perks),'Choose at most two registered perks.');c['perks']=list(perks);return c
+
+def validate_starting(raw,role=None):
+ c=validate(raw,role);require(len(c['perks'])<=1,'Choose at most one starting perk; the second is recorded in play with the perk command.')
+ p=dict(character=c)
+ for perk in c['perks']:require(perk_available(p,perk),perk_reason(p,perk))
+ return c
+
+def perk_available(p,perk):
+ spec=PERKS.get(perk)
+ if not spec:return False
+ c=ensure(p);need=spec['requirements'];return c['attributes'].get(need['attribute'],0)>=3 or c['skills'].get(need['skill'],0)>=2
+
+def perk_reason(p,perk):
+ spec=PERKS.get(perk)
+ if not spec:return 'Name a registered perk.'
+ need=spec['requirements'];return spec['label']+' requires '+need['attribute'].capitalize()+' 3 or the '+need['skill']+' skill at 2.'
+
 def ensure(p):
  if 'character' not in p:p['character']=default(p.get('build','Surveyor'))
+ c=p['character'];perks=c.get('perks')
+ if not isinstance(perks,list) or len(perks)>PERK_LIMIT or any(not isinstance(x,str) or x not in PERKS for x in perks) or len(set(perks))!=len(perks):c['perks']=[]
  p.setdefault('credentials',[]);p.setdefault('loadout',[]);p.setdefault('care_benefits',0);p.setdefault('dialogue_log',[]);p.setdefault('relationships',{});p.setdefault('contract_history',[])
- return p['character']
+ return c
 def bonus(p,stat,skill=''):
  import materials
  c=ensure(p);stat={'craft':'tech','voice':'rapport'}.get(stat,stat)
  attribute=c['attributes'][stat];training=min(2,c['skills'].get(skill,0));equipment=min(2,sum(EQUIPMENT[m]['skill']==skill for m in p.get('loadout',[]) if m in EQUIPMENT and 'black.dot' in p['credentials'] and materials.operable(p,m)))
- xp=min(2,p.get('xp',0)//3);conditions=min(5,len(p.get('injuries',[]))+len(p.get('ailments',[]))+sum(p.get(k,0)>=70 for k in ['thirst','food_need','sleep']))
- return dict(attribute=attribute,training=training,equipment=equipment,experience=xp,conditions=conditions,total=attribute+min(2,training+equipment)+xp-conditions)
+ xp=min(2,p.get('xp',0)//3);raw=min(5,len(p.get('injuries',[]))+len(p.get('ailments',[]))+sum(p.get(k,0)>=70 for k in ['thirst','food_need','sleep']))
+ perks=c.get('perks',[]);perk_bonus=0;resist=0;labels=[];condition_specs=[]
+ for pid in perks:
+  spec=PERKS.get(pid)
+  if not spec:continue
+  effect=spec.get('check',{})
+  if effect.get('stat')==stat and effect.get('bonus'):perk_bonus+=effect['bonus'];labels.append(spec['label']+' +'+str(effect['bonus'])+' '+effect['stat'].capitalize())
+  if effect.get('condition_resist'):resist+=effect['condition_resist'];condition_specs.append(spec)
+ conditions=max(0,raw-resist)
+ for spec in condition_specs:
+  if raw:labels.append(spec['label']+': conditions '+str(raw)+' → '+str(conditions))
+ return dict(attribute=attribute,training=training,equipment=equipment,experience=xp,conditions=conditions,conditions_raw=raw,perks=perk_bonus,perk_labels=labels,total=attribute+min(2,training+equipment)+xp-conditions+perk_bonus)
 def sheet(p):
  c=copy.deepcopy(ensure(p));c.update(credentials=p['credentials'][:],loadout=p['loadout'][:],injuries=p.get('injuries',[])[:],ailments=p.get('ailments',[])[:],sleep=p.get('sleep',0),care_benefits=p['care_benefits']);return c
 def catalog():
  skills=copy.deepcopy(SKILLS)
  for k,v in skills.items():v['active']=k in ACTIVE_SKILLS;v['description']=v['description'].split(';')[0];v['usage']='Used by Rose checks' if v['active'] else 'Recorded only; necra practice and Life String extraction are not implemented'
- return dict(attributes=ATTRIBUTES,roles=ROLES,origins=ORIGINS,forms=FORMS,affiliations=AFFILIATIONS,affinities=AFFINITIES,skills=skills,mods=MODS,equipment=EQUIPMENT,presets={k:default(k) for k in ROLES},text_limits=TEXT_LIMITS,visual_profiles=visuals.CATALOG['profiles'])
+ return dict(attributes=ATTRIBUTES,roles=ROLES,origins=ORIGINS,forms=FORMS,affiliations=AFFILIATIONS,affinities=AFFINITIES,skills=skills,mods=MODS,equipment=EQUIPMENT,perks=copy.deepcopy(PERKS),perk_rule='Choose one optional starting perk that meets its listed requirement. A further perk is recorded with perk <id> after '+str(PERK_XP)+' recorded experience; the first is free if creation skipped it, and it must meet its requirement too.',presets={k:default(k) for k in ROLES},text_limits=TEXT_LIMITS,visual_profiles=visuals.CATALOG['profiles'])
