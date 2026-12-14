@@ -1,7 +1,9 @@
 'use strict';
 /*
  Repeatable Chromium checks for the lore edit, JPEG removal and delete flow,
- plus the main creation, travel and field flows at desktop and mobile widths.
+ plus the main creation, travel, field and save/resume flows at desktop and
+ mobile widths. The save/resume flow clears the tab seat, reloads, resumes the
+ recorded seat, restarts the host on the same database and resumes again.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -207,24 +209,40 @@ async function main() {
     while (debugPort === serverPort) debugPort = await freePort();
     base = `http://127.0.0.1:${serverPort}`;
 
-    host = spawn(python.command, [...python.args, path.join(ROOT, 'server.py'),
-      '--host', '127.0.0.1', '--port', String(serverPort), '--db', database,
-      '--no-browser', '--pulse-seconds', '3600',
-    ], { cwd: ROOT, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-    host.on('error', error => { hostOutput += error.message + '\n'; });
-    host.stdout.on('data', chunk => { hostOutput += chunk; });
-    host.stderr.on('data', chunk => { hostOutput += chunk; });
+    const startHost = async () => {
+      const child = spawn(python.command, [...python.args, path.join(ROOT, 'server.py'),
+        '--host', '127.0.0.1', '--port', String(serverPort), '--db', database,
+        '--no-browser', '--pulse-seconds', '3600',
+      ], { cwd: ROOT, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+      host = child;
+      child.on('error', error => { hostOutput += error.message + '\n'; });
+      child.stdout.on('data', chunk => { hostOutput += chunk; });
+      child.stderr.on('data', chunk => { hostOutput += chunk; });
 
-    let alive = false;
-    for (let attempt = 0; attempt < 150; attempt++) {
-      if (host.exitCode !== null) throw new Error('The Rose host stopped before it was ready.\n' + hostOutput);
-      try {
-        const response = await fetchWithTimeout(base + '/health', {}, 1500);
-        if (response.ok) { alive = true; break; }
-      } catch {}
-      await sleep(100);
-    }
-    if (!alive) throw new Error('The Rose host did not answer /health.\n' + hostOutput);
+      let alive = false;
+      for (let attempt = 0; attempt < 150; attempt++) {
+        if (child.exitCode !== null) throw new Error('The Rose host stopped before it was ready.\n' + hostOutput);
+        try {
+          const response = await fetchWithTimeout(base + '/health', {}, 1500);
+          if (response.ok) { alive = true; break; }
+        } catch {}
+        await sleep(100);
+      }
+      if (!alive) throw new Error('The Rose host did not answer /health.\n' + hostOutput);
+    };
+    const startHostAgain = async () => {
+      let lastError = null;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        try { await startHost(); return; } catch (error) {
+          lastError = error;
+          if (host && host.exitCode === null) { try { await stopProcess(host, 'Rose host'); } catch {} }
+          host = null;
+          await sleep(500);
+        }
+      }
+      throw lastError || new Error('The Rose host did not restart.');
+    };
+    await startHostAgain();
 
     chrome = spawn(chromePath, [
       '--headless=new', '--remote-debugging-port=' + debugPort, '--remote-allow-origins=*',
@@ -641,6 +659,111 @@ async function main() {
       check(`${width} ${label}: no page console error or exception`, exceptionNow === exceptionStart && consoleErrorNow === consoleErrorStart && logErrorNow === logErrorStart, { exceptions: exceptions.slice(exceptionStart), consoleMessages: consoleMessages.filter(entry => entry.type === 'error'), logs: logs.filter(entry => entry.level === 'error') });
     };
 
+    const launcherFacts = async () => evaluate(`({
+      resumeHidden: document.getElementById('resume').hidden,
+      resumeText: document.getElementById('resume').textContent,
+      seat: document.getElementById('launcher-session').textContent,
+      session: sessionStorage.getItem('rose-session'),
+      error: document.getElementById('error').textContent,
+    })`);
+    const pageFacts = async () => evaluate(`(() => {
+      const raw = sessionStorage.getItem('rose-session');
+      const stored = raw ? JSON.parse(raw) : null;
+      return {
+        stored: stored ? { id: stored.id, code: stored.code } : null,
+        gameHidden: document.getElementById('game').hidden,
+        connection: document.getElementById('connection').textContent,
+        worldCode: document.getElementById('world-code').textContent,
+        me: document.getElementById('me').textContent,
+        inventory: document.getElementById('inventory').textContent,
+        sheet: document.getElementById('character-sheet').textContent,
+        error: document.getElementById('error').textContent,
+      };
+    })()`);
+    const openWorldMap = async label => {
+      await focusElement('open-world');
+      await pressEnter();
+      await waitUntil(`!document.getElementById('atlas-panel').hidden`, label + ' world map open', 10000);
+      await sleep(250);
+      return evaluate(`document.getElementById('route-status').textContent`);
+    };
+    const resumeSeat = async label => {
+      await focusElement('resume');
+      const focus = await activeElement();
+      check(`${label}: RESUME shows a focus ring`, Boolean(focus && focus.id === 'resume' && focus.outlineStyle !== 'none' && focus.outlineWidth >= 1), focus);
+      // Activate the page control directly so a lost key event cannot look like a lost seat.
+      await evaluate(`document.getElementById('resume').click(); true`);
+      await sleep(1000);
+      const started = await evaluate(`({
+        gameHidden: document.getElementById('game').hidden,
+        connection: document.getElementById('connection').textContent,
+        error: document.getElementById('error').textContent,
+        stored: Boolean(sessionStorage.getItem('rose-session')),
+      })`);
+      check(`${label}: RESUME starts the recorded world`, started.stored || !started.gameHidden || started.error !== '', started);
+      await waitUntil(`!document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED'`, `${label} resumed seat`, 30000);
+      await sleep(400);
+    };
+
+    const runSaveResume = async width => {
+      const label = `${width} save/resume`;
+      const routeBefore = await openWorldMap(`${label} before reload`);
+      // Entering the local field stops the route but keeps the arrival point.
+      check(`${label}: the world map shows the arrival before the reload`, /(ARRIVED|STOPPED)/.test(routeBefore) && /WORLD \[-9\.80,3\.20\]/.test(routeBefore), routeBefore);
+      const before = await pageFacts();
+      check(`${label}: the page holds the created room and seat`, Boolean(before.stored) && before.worldCode.includes(before.stored.code) && /1\/6 EXPLORERS/.test(before.worldCode), { stored: before.stored, worldCode: before.worldCode });
+      check(`${label}: the seat keeps the explorer name`, before.me.includes(`Browser ${width}`), before.me);
+      check(`${label}: the seat keeps its supplies`, before.inventory.length > 0, before.inventory);
+      check(`${label}: the page has no error before the reload`, before.error === '', before.error);
+
+      // A closed tab loses its sessionStorage seat but keeps the recorded seat in localStorage.
+      await evaluate(`sessionStorage.removeItem('rose-session'); true`);
+      const loaded = cdp.waitFor('Page.loadEventFired');
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await loaded;
+      await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after reload`, 20000);
+      const reloaded = await launcherFacts();
+      check(`${label}: a reload without the tab seat offers RESUME`, !reloaded.resumeHidden && reloaded.resumeText === 'RESUME SAVED SESSION →' && reloaded.session === null, reloaded);
+      check(`${label}: the launcher names the recorded seat and room`, reloaded.seat === `RECORDED SEAT · ROOM ${before.stored.code}`, reloaded.seat);
+      await resumeSeat(`${label} after reload`);
+      const resumed = await pageFacts();
+      check(`${label}: the reload resumes the same seat`, Boolean(resumed.stored) && resumed.stored.id === before.stored.id && resumed.stored.code === before.stored.code, { before: before.stored, after: resumed.stored });
+      check(`${label}: the reload keeps the explorer, supplies and character sheet`, resumed.me.includes(`Browser ${width}`) && resumed.inventory === before.inventory && resumed.sheet === before.sheet, { me: resumed.me, inventory: resumed.inventory, sameSheet: resumed.sheet === before.sheet });
+      check(`${label}: the resumed page shows no error`, resumed.error === '' && !resumed.gameHidden && resumed.connection === 'HOST CONNECTED', resumed);
+      const routeAfterReload = await openWorldMap(`${label} after reload`);
+      check(`${label}: the resumed seat stands at the traveled point`, /(ARRIVED|STOPPED)/.test(routeAfterReload) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterReload), routeAfterReload);
+
+      await evaluate(`sessionStorage.removeItem('rose-session'); true`);
+      await cdp.send('Page.navigate', { url: 'about:blank' });
+      let blank = false;
+      for (let attempt = 0; attempt < 100 && !blank; attempt++) {
+        try { blank = await evaluate(`location.href === 'about:blank' && document.readyState === 'complete'`); } catch {}
+        if (!blank) await sleep(100);
+      }
+      check(`${label}: the page is closed before the host stops`, blank, blank);
+      await sleep(500);
+      await stopProcess(host, 'Rose host');
+      host = null;
+      const databaseBefore = fs.existsSync(database) ? fs.statSync(database).size : -1;
+      check(`${label}: the world database is on disk before the restart`, databaseBefore > 0, { database, size: databaseBefore });
+      await startHostAgain();
+      const databaseAfter = fs.existsSync(database) ? fs.statSync(database).size : -1;
+      check(`${label}: the world database survives the restart`, databaseAfter > 0, { size: databaseAfter });
+      const loadedAgain = cdp.waitFor('Page.loadEventFired');
+      await cdp.send('Page.navigate', { url: base + '/' });
+      await loadedAgain;
+      await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after host restart`, 20000);
+      const restarted = await launcherFacts();
+      check(`${label}: the restarted host offers the recorded seat`, !restarted.resumeHidden && restarted.seat === `RECORDED SEAT · ROOM ${before.stored.code}`, restarted);
+      await resumeSeat(`${label} after host restart`);
+      const afterRestart = await pageFacts();
+      check(`${label}: the restarted host resumes the same seat`, Boolean(afterRestart.stored) && afterRestart.stored.id === before.stored.id && afterRestart.stored.code === before.stored.code, { before: before.stored, after: afterRestart.stored });
+      check(`${label}: the restarted world keeps the explorer, supplies and character sheet`, afterRestart.me.includes(`Browser ${width}`) && afterRestart.inventory === before.inventory && afterRestart.sheet === before.sheet, { me: afterRestart.me, inventory: afterRestart.inventory, sameSheet: afterRestart.sheet === before.sheet });
+      check(`${label}: the restarted page shows no error`, afterRestart.error === '' && !afterRestart.gameHidden && afterRestart.connection === 'HOST CONNECTED', afterRestart);
+      const routeAfterRestart = await openWorldMap(`${label} after host restart`);
+      check(`${label}: the restarted world keeps the traveled point`, /(ARRIVED|STOPPED)/.test(routeAfterRestart) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterRestart), routeAfterRestart);
+    };
+
     const getPack = async () => {
       const response = await fetchWithTimeout(base + '/lore-pack.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('GET /lore-pack.json failed: ' + response.status);
@@ -795,13 +918,14 @@ async function main() {
     await runWidth(390);
     await runWidth(320);
     await runMain(1440, 'desktop');
+    await runSaveResume(1440);
     await runMain(390, 'mobile');
 
     const relevantLogs = logs.filter(entry => !/favicon\.ico/.test(entry.url || ''));
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a reload and a host restart at 1440px, with keyboard focus.`;
   } finally {
     await cleanup();
   }

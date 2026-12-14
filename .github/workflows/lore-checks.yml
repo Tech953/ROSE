@@ -98,9 +98,12 @@ jobs:
           "$chrome" --version
           echo "ROSE_CHROME=$chrome" >> "$GITHUB_ENV"
 
-      # This job also covers the main creation, travel and field flows at
-      # 1440 and 390 pixels with keyboard focus. Its displayed name stays for
-      # the required-check rule; do not rename it without updating protection.
+      # This job also covers the main creation, travel, field and save/resume
+      # flows at 1440 and 390 pixels with keyboard focus. The save/resume flow
+      # drops the tab seat, reloads, resumes the recorded seat, restarts the
+      # host on the same database and resumes again. Its displayed name stays
+      # for the required-check rule; do not rename it without updating
+      # protection.
       - name: Run the browser layout and keyboard checks
         working-directory: rose
         run: bun tests/ui-lore-edit-browser.cjs
@@ -163,8 +166,10 @@ jobs:
 
       # This is the same check as the Linux browser job: the lore edit/delete
       # flow at 390 and 320 pixels, then creation, travel and field at 1440 and
-      # 390 pixels with keyboard focus. It finds Chrome at the runner's standard
-      # Program Files path and starts its own temporary host and profile.
+      # 390 pixels with keyboard focus, and save/resume after a reload and a
+      # host restart on the same database. It finds Chrome at the runner's
+      # standard Program Files path and starts its own temporary host and
+      # profile.
       - name: Run the Chromium creation, travel and field checks
         working-directory: rose
         run: bun tests/ui-lore-edit-browser.cjs
