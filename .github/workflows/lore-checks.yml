@@ -170,7 +170,7 @@ jobs:
       # host restart on the same database. It finds Chrome at the runner's
       # standard Program Files path and starts its own temporary host and
       # profile.
-      - name: Run the Chromium creation, travel and field checks
+      - name: Run the Chromium creation, travel, field and save/resume checks
         working-directory: rose
         run: bun tests/ui-lore-edit-browser.cjs
 
