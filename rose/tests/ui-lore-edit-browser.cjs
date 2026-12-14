@@ -230,9 +230,9 @@ async function main() {
       }
       if (!alive) throw new Error('The Rose host did not answer /health.\n' + hostOutput);
     };
-    const startHostAgain = async () => {
+    const startHostWithRetry = async () => {
       let lastError = null;
-      for (let attempt = 0; attempt < 10; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         try { await startHost(); return; } catch (error) {
           lastError = error;
           if (host && host.exitCode === null) { try { await stopProcess(host, 'Rose host'); } catch {} }
@@ -242,7 +242,7 @@ async function main() {
       }
       throw lastError || new Error('The Rose host did not restart.');
     };
-    await startHostAgain();
+    await startHost();
 
     chrome = spawn(chromePath, [
       '--headless=new', '--remote-debugging-port=' + debugPort, '--remote-allow-origins=*',
@@ -687,20 +687,39 @@ async function main() {
       await sleep(250);
       return evaluate(`document.getElementById('route-status').textContent`);
     };
+    const readState = async seat => {
+      const answer = await evaluate(`fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ code: seat.code, id: seat.id, token: seat.token, op: 'state' })}) }).then(async response => ({ status: response.status, body: await response.json() }))`);
+      if (answer.status !== 200) throw new Error('The host state read failed: ' + answer.status + ' ' + JSON.stringify(answer.body));
+      return answer.body;
+    };
+    // The revision advances with actions; every other field must survive the resume.
+    const worldDiff = (before, after) => {
+      const changed = [];
+      for (const key of Object.keys(before)) {
+        if (key === 'revision' || JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+        const left = before[key], right = after[key];
+        if (left && right && typeof left === 'object' && !Array.isArray(left)) {
+          // Action availability is computed from the settled encounter and is not saved state.
+          const children = Object.keys(left).filter(name => !(key === 'scene' && name === 'action_availability') && JSON.stringify(left[name]) !== JSON.stringify(right[name]));
+          changed.push(...children.map(name => key + '.' + name));
+        } else changed.push(key);
+      }
+      return changed;
+    };
     const resumeSeat = async label => {
       await focusElement('resume');
       const focus = await activeElement();
       check(`${label}: RESUME shows a focus ring`, Boolean(focus && focus.id === 'resume' && focus.outlineStyle !== 'none' && focus.outlineWidth >= 1), focus);
       // Activate the page control directly so a lost key event cannot look like a lost seat.
       await evaluate(`document.getElementById('resume').click(); true`);
-      await sleep(1000);
+      await waitUntil(`!document.getElementById('game').hidden || document.getElementById('error').textContent.length > 0`, `${label} RESUME answer`, 15000);
       const started = await evaluate(`({
         gameHidden: document.getElementById('game').hidden,
         connection: document.getElementById('connection').textContent,
         error: document.getElementById('error').textContent,
         stored: Boolean(sessionStorage.getItem('rose-session')),
       })`);
-      check(`${label}: RESUME starts the recorded world`, started.stored || !started.gameHidden || started.error !== '', started);
+      check(`${label}: RESUME starts the recorded world`, Boolean(started.stored) && !started.gameHidden && started.connection === 'HOST CONNECTED' && started.error === '', started);
       await waitUntil(`!document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED'`, `${label} resumed seat`, 30000);
       await sleep(400);
     };
@@ -709,8 +728,10 @@ async function main() {
       const label = `${width} save/resume`;
       const routeBefore = await openWorldMap(`${label} before reload`);
       // Entering the local field stops the route but keeps the arrival point.
-      check(`${label}: the world map shows the arrival before the reload`, /(ARRIVED|STOPPED)/.test(routeBefore) && /WORLD \[-9\.80,3\.20\]/.test(routeBefore), routeBefore);
+      check(`${label}: the world map shows the arrival before the reload`, /^STOPPED/.test(routeBefore) && /WORLD \[-9\.80,3\.20\]/.test(routeBefore), routeBefore);
       const before = await pageFacts();
+      const seat = await evaluate(`JSON.parse(localStorage.getItem('rose-session'))`);
+      const worldBefore = await readState(seat);
       check(`${label}: the page holds the created room and seat`, Boolean(before.stored) && before.worldCode.includes(before.stored.code) && /1\/6 EXPLORERS/.test(before.worldCode), { stored: before.stored, worldCode: before.worldCode });
       check(`${label}: the seat keeps the explorer name`, before.me.includes(`Browser ${width}`), before.me);
       check(`${label}: the seat keeps its supplies`, before.inventory.length > 0, before.inventory);
@@ -723,15 +744,19 @@ async function main() {
       await loaded;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after reload`, 20000);
       const reloaded = await launcherFacts();
-      check(`${label}: a reload without the tab seat offers RESUME`, !reloaded.resumeHidden && reloaded.resumeText === 'RESUME SAVED SESSION →' && reloaded.session === null, reloaded);
-      check(`${label}: the launcher names the recorded seat and room`, reloaded.seat === `RECORDED SEAT · ROOM ${before.stored.code}`, reloaded.seat);
+      check(`${label}: a reload without the tab seat offers RESUME`, !reloaded.resumeHidden && reloaded.resumeText === 'RESUME SAVED SESSION →' && reloaded.session === null && reloaded.error === '', reloaded);
+      check(`${label}: the launcher names the recorded seat and room`, reloaded.seat === `RECORDED SEAT · ROOM ${before.stored.code}` && reloaded.error === '', { seat: reloaded.seat, error: reloaded.error });
       await resumeSeat(`${label} after reload`);
       const resumed = await pageFacts();
-      check(`${label}: the reload resumes the same seat`, Boolean(resumed.stored) && resumed.stored.id === before.stored.id && resumed.stored.code === before.stored.code, { before: before.stored, after: resumed.stored });
+      check(`${label}: the reload resumes the same seat`, Boolean(resumed.stored) && resumed.stored.id === before.stored.id && resumed.stored.code === before.stored.code && resumed.worldCode.includes(before.stored.code), { before: before.stored, after: resumed.stored, worldCode: resumed.worldCode });
       check(`${label}: the reload keeps the explorer, supplies and character sheet`, resumed.me.includes(`Browser ${width}`) && resumed.inventory === before.inventory && resumed.sheet === before.sheet, { me: resumed.me, inventory: resumed.inventory, sameSheet: resumed.sheet === before.sheet });
       check(`${label}: the resumed page shows no error`, resumed.error === '' && !resumed.gameHidden && resumed.connection === 'HOST CONNECTED', resumed);
+      const resumedSeat = await evaluate(`JSON.parse(sessionStorage.getItem('rose-session'))`);
+      const worldAfterReload = await readState(resumedSeat);
+      const reloadDiff = worldDiff(worldBefore, worldAfterReload);
+      check(`${label}: the reload keeps the saved world`, reloadDiff.length === 0, { changed: reloadDiff });
       const routeAfterReload = await openWorldMap(`${label} after reload`);
-      check(`${label}: the resumed seat stands at the traveled point`, /(ARRIVED|STOPPED)/.test(routeAfterReload) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterReload), routeAfterReload);
+      check(`${label}: the resumed seat stands at the traveled point`, /^STOPPED/.test(routeAfterReload) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterReload), routeAfterReload);
 
       await evaluate(`sessionStorage.removeItem('rose-session'); true`);
       await cdp.send('Page.navigate', { url: 'about:blank' });
@@ -746,7 +771,7 @@ async function main() {
       host = null;
       const databaseBefore = fs.existsSync(database) ? fs.statSync(database).size : -1;
       check(`${label}: the world database is on disk before the restart`, databaseBefore > 0, { database, size: databaseBefore });
-      await startHostAgain();
+      await startHostWithRetry();
       const databaseAfter = fs.existsSync(database) ? fs.statSync(database).size : -1;
       check(`${label}: the world database survives the restart`, databaseAfter > 0, { size: databaseAfter });
       const loadedAgain = cdp.waitFor('Page.loadEventFired');
@@ -754,14 +779,18 @@ async function main() {
       await loadedAgain;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after host restart`, 20000);
       const restarted = await launcherFacts();
-      check(`${label}: the restarted host offers the recorded seat`, !restarted.resumeHidden && restarted.seat === `RECORDED SEAT · ROOM ${before.stored.code}`, restarted);
+      check(`${label}: the restarted host offers the recorded seat`, !restarted.resumeHidden && restarted.seat === `RECORDED SEAT · ROOM ${before.stored.code}` && restarted.error === '', { seat: restarted.seat, error: restarted.error });
       await resumeSeat(`${label} after host restart`);
       const afterRestart = await pageFacts();
-      check(`${label}: the restarted host resumes the same seat`, Boolean(afterRestart.stored) && afterRestart.stored.id === before.stored.id && afterRestart.stored.code === before.stored.code, { before: before.stored, after: afterRestart.stored });
+      check(`${label}: the restarted host resumes the same seat`, Boolean(afterRestart.stored) && afterRestart.stored.id === before.stored.id && afterRestart.stored.code === before.stored.code && afterRestart.worldCode.includes(before.stored.code), { before: before.stored, after: afterRestart.stored, worldCode: afterRestart.worldCode });
       check(`${label}: the restarted world keeps the explorer, supplies and character sheet`, afterRestart.me.includes(`Browser ${width}`) && afterRestart.inventory === before.inventory && afterRestart.sheet === before.sheet, { me: afterRestart.me, inventory: afterRestart.inventory, sameSheet: afterRestart.sheet === before.sheet });
       check(`${label}: the restarted page shows no error`, afterRestart.error === '' && !afterRestart.gameHidden && afterRestart.connection === 'HOST CONNECTED', afterRestart);
+      const restartedSeat = await evaluate(`JSON.parse(sessionStorage.getItem('rose-session'))`);
+      const worldAfterRestart = await readState(restartedSeat);
+      const restartDiff = worldDiff(worldBefore, worldAfterRestart);
+      check(`${label}: the restart keeps the saved world`, restartDiff.length === 0, { changed: restartDiff });
       const routeAfterRestart = await openWorldMap(`${label} after host restart`);
-      check(`${label}: the restarted world keeps the traveled point`, /(ARRIVED|STOPPED)/.test(routeAfterRestart) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterRestart), routeAfterRestart);
+      check(`${label}: the restarted world keeps the traveled point`, /^STOPPED/.test(routeAfterRestart) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterRestart), routeAfterRestart);
     };
 
     const getPack = async () => {
