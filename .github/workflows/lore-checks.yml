@@ -25,13 +25,11 @@ concurrency:
   group: rose-checks-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
-# The five job names below are required status checks on main. The rule
+# The six job names below are required status checks on main. The rule
 # enforces them for administrators too: a direct push of a new commit is
 # rejected because the commit has no checks, so changes arrive through a pull
-# request with all five green. If you rename a job, update the required checks
-# in the same change, or the old name keeps the merge blocked. The Windows job
-# is additional; its name is not in the rule yet, so it reports a failure but
-# does not by itself block a merge.
+# request with all six green. If you rename a job, update the required checks
+# in the same change, or the old name keeps the merge blocked.
 jobs:
   lore-host:
     name: Lore pack, supplied record and briefings (Python)
@@ -131,9 +129,8 @@ jobs:
 
   # Windows is the main play path. This job runs the same Python suite as the
   # Linux job on windows-latest and then starts the real Start-Windows.bat
-  # launcher, checks its host, page and saved-worlds path, and stops it. It is
-  # not one of the five required checks yet: add its name to the rule before
-  # relying on it to block a merge.
+  # launcher, checks its host, page and saved-worlds path, and stops it. Its
+  # name is required on main; do not rename it without updating protection.
   windows-python:
     name: Windows Python suite and launcher (Python)
     runs-on: windows-latest

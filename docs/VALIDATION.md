@@ -1,6 +1,23 @@
+# Six required checks on main — validation (14 December 2026)
+
+Added **Windows Python suite and launcher (Python)** to the required status checks on `main`. `PATCH /repos/Tech953/ROSE/branches/main/protection/required_status_checks` returned `200` with `strict: false` and six contexts under the GitHub Actions app (`app_id` 15368):
+
+- Lore pack, supplied record and briefings (Python)
+- Lore page script (Bun)
+- Edit, image removal and delete at 390px and 320px
+- Whole engine Python tests
+- Whole engine page tests
+- Windows Python suite and launcher (Python)
+
+A readback of `GET .../protection` listed all six contexts, `strict: false`, and `enforce_admins.enabled: true`. The call changed only the required status checks.
+
+The Windows job is already green on `main`: push run [49223753989](https://github.com/Tech953/ROSE/actions/runs/49223753989) passed all six jobs on `7d63ab2`. The documentation pull request for this record must pass the same six checks before it can merge. The workflow comment, `AGENTS.md`, both changelogs, the lore-pack guide and the Windows record now name six checks.
+
+Not covered: a deliberately failing Windows run on a pull request. The rule lists the context, so GitHub blocks a merge while that check is missing, pending or red. The earlier whole-engine probe showed that behavior for a required check; no new probe was run for this context.
+
 # Windows Python suite and Start-Windows.bat — validation (14 December 2026)
 
-`.github/workflows/lore-checks.yml` now has a `windows-python` job named **Windows Python suite and launcher (Python)** on `windows-latest`. It installs Python 3.12 and Pillow, runs `python -m unittest discover -s tests -v` from `rose/`, then runs `rose/tools/start-windows-smoke.ps1`. It is additional: the five required checks and their names are unchanged, and the Windows job is not in the branch-protection rule.
+`.github/workflows/lore-checks.yml` now has a `windows-python` job named **Windows Python suite and launcher (Python)** on `windows-latest`. It installs Python 3.12 and Pillow, runs `python -m unittest discover -s tests -v` from `rose/`, then runs `rose/tools/start-windows-smoke.ps1`. It is now the sixth required check on `main`; see the record above. The other five checks and their names are unchanged.
 
 The smoke test starts the real `Start-Windows.bat` with a temporary `LOCALAPPDATA` and `BROWSER` set to a command that exits, so it opens no browser window. It waits up to 60 seconds for `/health`, checks `game: Rose` and version 0.19.0, loads `/` and checks `id="launcher"`, checks that the default `Rose\worlds.sqlite3` exists, and checks the startup text. It then stops the process tree with `taskkill /T /F` and removes its temporary folder. `Start-Windows.bat` now forwards its arguments (`%*`), so `-Port 18778` can run the same launcher beside a player host that holds 8778. The CI job passes no arguments and uses 8778.
 
@@ -15,9 +32,9 @@ Validation:
 
 - Local: a fresh worktree of the branch on this Windows 11 computer with Python 3.14.8 and Pillow 13.0.0 ran **583 tests in 196.340s** with `py -3 -m unittest discover -s tests -v` from `rose/`. The result was `OK`; no failure or error.
 - Local launcher: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File rose/tools/start-windows-smoke.ps1 -Port 18778` printed `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:18778, created its default database and served the launcher page.` Two older Rose hosts on this computer held 8778, so the local smoke test used the forwarded port.
-- CI: pull request [12](https://github.com/Tech953/ROSE/pull/12) run [49220014654](https://github.com/Tech953/ROSE/actions/runs/49220014654) passed all six jobs on head `fe2fba3` in 208 seconds. **Windows Python suite and launcher (Python)** ([job 151419236942](https://github.com/Tech953/ROSE/actions/runs/49220014654/job/151419236942)) passed in 101 seconds; its log shows `Ran 583 tests in 70.650s` and `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:8778, created its default database and served the launcher page.` The five required checks passed. The docs-only head `8a80691` passed all six jobs in run [49220761601](https://github.com/Tech953/ROSE/actions/runs/49220761601), and the merge commit `5fc58bb` passed all six in push run [49221387408](https://github.com/Tech953/ROSE/actions/runs/49221387408).
+- CI: pull request [12](https://github.com/Tech953/ROSE/pull/12) run [49220014654](https://github.com/Tech953/ROSE/actions/runs/49220014654) passed all six jobs on head `fe2fba3` in 208 seconds. **Windows Python suite and launcher (Python)** ([job 151419236942](https://github.com/Tech953/ROSE/actions/runs/49220014654/job/151419236942)) passed in 101 seconds; its log shows `Ran 583 tests in 70.650s` and `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:8778, created its default database and served the launcher page.` The five checks required at that time passed. The docs-only head `8a80691` passed all six jobs in run [49220761601](https://github.com/Tech953/ROSE/actions/runs/49220761601), and the merge commit `5fc58bb` passed all six in push run [49221387408](https://github.com/Tech953/ROSE/actions/runs/49221387408).
 
-Limits: one `windows-latest` runner image; local Python is 3.14.8 32-bit, CI is 3.12. The smoke test checks startup, health, the launcher page, the database path and the startup text; it does not click the interface, does not test a real browser on Windows, and the page flows still run only on Linux. The Windows job is not required, so a red Windows run is visible but does not block a merge. Existing checkouts keep their old line endings until they are checked out again; a fresh clone gets the stored bytes.
+Limits: one `windows-latest` runner image; local Python is 3.14.8 32-bit, CI is 3.12. The smoke test checks startup, health, the launcher page, the database path and the startup text; it does not click the interface, does not test a real browser on Windows, and the page flows still run only on Linux. The Windows job is now required; at the time of the recorded run it was additional, so that run did not test the merge gate. Existing checkouts keep their old line endings until they are checked out again; a fresh clone gets the stored bytes.
 
 # Main creation, travel and field in Chromium — validation (13 December 2026)
 
