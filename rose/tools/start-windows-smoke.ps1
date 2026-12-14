@@ -17,6 +17,7 @@ $dataDir = Join-Path $temp 'localappdata'
 $savedLocalAppData = $env:LOCALAPPDATA
 $savedBrowser = $env:BROWSER
 $process = $null
+$passed = $false
 
 function Read-LauncherLog {
     $text = ''
@@ -64,13 +65,19 @@ try {
 
     Push-Location $root
     try {
-        $version = (& py -3 -c "import engine; print(engine.VERSION)" 2>$null)
-        if ($LASTEXITCODE -ne 0) { $version = (& python -c "import engine; print(engine.VERSION)" 2>$null) }
-        if ($LASTEXITCODE -ne 0) { throw 'Python could not read engine.VERSION.' }
+        $version = $null
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            $version = (& py -3 -c "import engine; print(engine.VERSION)" 2>$null)
+        }
+        if (-not $version) {
+            if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw 'Neither py nor python is on PATH.' }
+            $version = (& python -c "import engine; print(engine.VERSION)" 2>$null)
+        }
+        $version = ($version -join '').Trim()
+        if (-not $version) { throw 'Python could not read engine.VERSION.' }
     } finally {
         Pop-Location
     }
-    $version = ($version -join '').Trim()
     if ($health.version -ne $version) { throw "Health reports version $($health.version), expected $version." }
 
     $page = Invoke-WebRequest -Uri "$base/" -UseBasicParsing -TimeoutSec 10
@@ -91,13 +98,16 @@ try {
     if ($log -notmatch 'Rose[\\/]worlds\.sqlite3') { throw "The launcher did not use the default saved-worlds path.`n$log" }
     if ($log -match '(?i)could not start|Cannot open port') { throw "The launcher reported a startup failure.`n$log" }
 
-    Write-Host "PASS: Start-Windows.bat started Rose $version at $base, created its default database and served the launcher page."
+    $passed = $true
 } finally {
+    $stopFailed = $false
     if ($null -ne $process -and -not $process.HasExited) {
         & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
-        $process.WaitForExit(10000) | Out-Null
+        if (-not $process.WaitForExit(10000)) { $stopFailed = $true }
     }
     $env:LOCALAPPDATA = $savedLocalAppData
     $env:BROWSER = $savedBrowser
     Remove-Item -Path $temp -Recurse -Force -ErrorAction SilentlyContinue
+    if ($passed -and $stopFailed) { throw 'The smoke host did not stop after taskkill.' }
 }
+if ($passed) { Write-Host "PASS: Start-Windows.bat started Rose $version at $base, created its default database and served the launcher page." }
