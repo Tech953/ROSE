@@ -5,7 +5,7 @@ name: Rose checks
 # rules, the supplied lore record and briefings, the page script, the page
 # layout or any other part of the engine fails without anyone running a check by
 # hand. The push trigger stays on main only: a push to a pull request branch
-# would start a second, duplicate run of the same five checks, and the pull
+# would start a second, duplicate run of the same checks, and the pull
 # request run already covers that branch. The file keeps its lore name so the
 # required checks below stay stable. The visual fidelity audit stays out because
 # it needs an archived baseline.
@@ -29,7 +29,9 @@ concurrency:
 # enforces them for administrators too: a direct push of a new commit is
 # rejected because the commit has no checks, so changes arrive through a pull
 # request with all five green. If you rename a job, update the required checks
-# in the same change, or the old name keeps the merge blocked.
+# in the same change, or the old name keeps the merge blocked. The Windows job
+# is additional; its name is not in the rule yet, so it reports a failure but
+# does not by itself block a merge.
 jobs:
   lore-host:
     name: Lore pack, supplied record and briefings (Python)
@@ -126,6 +128,35 @@ jobs:
       - name: Run every Python test
         working-directory: rose
         run: python -m unittest discover -s tests -v
+
+  # Windows is the main play path. This job runs the same Python suite as the
+  # Linux job on windows-latest and then starts the real Start-Windows.bat
+  # launcher, checks its host, page and saved-worlds path, and stops it. It is
+  # not one of the five required checks yet: add its name to the rule before
+  # relying on it to block a merge.
+  windows-python:
+    name: Windows Python suite and launcher (Python)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow for the monolith checks
+        run: python -m pip install --disable-pip-version-check --quiet pillow
+
+      - name: Run every Python test
+        working-directory: rose
+        run: python -m unittest discover -s tests -v
+
+      - name: Smoke-test Start-Windows.bat
+        working-directory: rose
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/start-windows-smoke.ps1
 
   engine-pages:
     name: Whole engine page tests

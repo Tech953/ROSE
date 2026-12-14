@@ -21,8 +21,8 @@ ROOT=Path(__file__).resolve().parents[1]
 class ArtDirectionTests(RoseTest):
     def test_exact_source_coverage_and_provenance(self):
         r=art_direction.export()
-        visual=json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text())
-        lore=json.loads((ROOT/'reference/lore-record-v012.json').read_text())
+        visual=json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text(encoding='utf-8'))
+        lore=json.loads((ROOT/'reference/lore-record-v012.json').read_text(encoding='utf-8'))
         self.assertEqual(r['coverage'],dict(unique_images=80,uploaded_names=93,lore_records=44,biome_profiles=11,biome_facts=58,unit_recipes=110,product_briefs=43))
         self.assertEqual({i['image_id'] for i in r['image_contributions']},{i['id'] for i in visual['references']})
         self.assertEqual(len(r['image_contributions']),80)
@@ -35,7 +35,7 @@ class ArtDirectionTests(RoseTest):
 
     def test_unassigned_and_scenario_sources_stay_out_of_named_region_briefs(self):
         r=art_direction.RECORD
-        source=json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text())
+        source=json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text(encoding='utf-8'))
         excluded={i['id'] for i in source['references'] if i['category'] in {'unassigned','framework','combat'}}
         for p in r['profiles'].values():self.assertFalse(excluded.intersection(p['image_sources']))
         for c in r['image_contributions']:
@@ -52,7 +52,7 @@ class ArtDirectionTests(RoseTest):
         for f in r['biome_crosswalk']:
             if f['evidence_status'] in {'source_fragment','unresolved_theory'}:self.assertEqual(f['rules'],['unresolved'])
             if 'kho.dev' in f['source_text'].lower():self.assertEqual(f['rules'],['independent_identity'])
-        self.assertEqual(r['conflicts'],json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text())['conflict_register'])
+        self.assertEqual(r['conflicts'],json.loads((ROOT/'reference/visual-corpus/catalog.json').read_text(encoding='utf-8'))['conflict_register'])
 
     def test_individual_recipes_preserve_qualitative_specifications(self):
         r=art_direction.RECORD

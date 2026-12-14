@@ -149,7 +149,11 @@ class OpticalTests(RoseTest):
         f=self.field();node=self.rig();photonics.pump(f,True,node);f['photonics']['mode']='boundary'
         self.w['tick']+=1;particles.advance(self.w)
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'optical.db'));server.save(self.w);loaded=server.fetch(self.w['code'])
+            server.init_db(str(Path(tmp)/'optical.db'))
+            try:
+                server.save(self.w);loaded=server.fetch(self.w['code'])
+            finally:
+                server.DB.close()
         self.assertEqual(loaded['substrate']['fields'][f['address']]['photonics'],f['photonics'])
 
     def test_v09_field_migrates_cold_and_import_cannot_inject_rig_energy(self):

@@ -71,10 +71,14 @@ class ResearchProtocolTests(RoseTest):
         before=copy.deepcopy(f);research.public(f);raw=research.export(f);raw['record']['gates'][0]['status']='PASS'
         self.assertEqual(f,before);self.assertEqual(self.w['tick'],tick)
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'audit.db'));server.save(self.w);saved=server.fetch(self.w['code'])
-            exported=server.request(dict(op='research_export',code=self.w['code'],token=self.p['token']))
-            self.assertEqual(exported['format'],'Rose-research-audit');self.assertEqual(server.fetch(self.w['code']),saved)
-            self.assertNotIn(self.p['token'],json.dumps(exported))
+            server.init_db(str(Path(tmp)/'audit.db'))
+            try:
+                server.save(self.w);saved=server.fetch(self.w['code'])
+                exported=server.request(dict(op='research_export',code=self.w['code'],token=self.p['token']))
+                self.assertEqual(exported['format'],'Rose-research-audit');self.assertEqual(server.fetch(self.w['code']),saved)
+                self.assertNotIn(self.p['token'],json.dumps(exported))
+            finally:
+                server.DB.close()
 
     def test_audit_preserves_travel_combat_turn_and_labels_remote_observation(self):
         self.act('goto','-8,3');route=copy.deepcopy(self.p['overworld']);self.act('audit resonance');self.assertEqual(self.p['overworld'],route)
@@ -99,7 +103,11 @@ class ResearchProtocolTests(RoseTest):
     def test_old_reservoirs_load_without_a_journal_or_fabricated_results(self):
         f=self.field();old=copy.deepcopy(f)
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'old.db'));server.save(self.w);loaded=server.fetch(self.w['code']);p=server.identify(loaded,self.p['token'])
-            state=world.snapshot(loaded,p)
-            self.assertNotIn('research',state['particles']);self.assertNotIn('vrex',state['particles']);self.assertEqual(research.public(old)['legacy_record']['rose_status'],'NOT REPRODUCED')
-            self.assertEqual(loaded['substrate']['fields'][f['address']],old)
+            server.init_db(str(Path(tmp)/'old.db'))
+            try:
+                server.save(self.w);loaded=server.fetch(self.w['code']);p=server.identify(loaded,self.p['token'])
+                state=world.snapshot(loaded,p)
+                self.assertNotIn('research',state['particles']);self.assertNotIn('vrex',state['particles']);self.assertEqual(research.public(old)['legacy_record']['rose_status'],'NOT REPRODUCED')
+                self.assertEqual(loaded['substrate']['fields'][f['address']],old)
+            finally:
+                server.DB.close()

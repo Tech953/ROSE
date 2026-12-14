@@ -24,7 +24,7 @@ class BiomeIntakeTests(RoseTest):
         self.assertEqual(sum(r['kind'] == 'visual_prototype' for r in records), 4)
         for r in records:
             self.assertEqual(hashlib.sha256((ROOT / r['path']).read_bytes()).hexdigest(), r['sha256'])
-        receipt = json.loads((ROOT / 'reference/lore-transport/recovery-record.json').read_text())
+        receipt = json.loads((ROOT / 'reference/lore-transport/recovery-record.json').read_text(encoding='utf-8'))
         self.assertEqual(receipt['status'], 'PARTIAL RECOVERY')
         self.assertTrue(receipt['unknown_later_files'])
         self.assertFalse((ROOT / 'reference/lore-transport/PROTOTYPE IMAGE v2/Designer (2).png').exists())
@@ -38,7 +38,7 @@ class BiomeIntakeTests(RoseTest):
                 self.assertIn(f['status'], {'authored_lore', 'reported_observation', 'unresolved_theory', 'source_fragment'})
                 for source in f['sources']:
                     record = files[source['document']]
-                    text = (ROOT / record['text_path']).read_text()
+                    text = (ROOT / record['text_path']).read_text(encoding='utf-8')
                     numbers = {int(n) for n in re.findall(r'^\[(\d+)\]', text, re.M)}
                     start, end = source['paragraphs']
                     self.assertTrue(set(range(start, end + 1)) <= numbers)
@@ -55,7 +55,7 @@ class BiomeIntakeTests(RoseTest):
     def test_fragment_draft_titles_and_composition_theories_stay_distinct(self):
         fragment = biomes.PROFILES['MOLLUSK_CRESCENT_MOONLAND']
         self.assertEqual(fragment['facts'][0]['status'], 'source_fragment')
-        text = (ROOT / 'reference/lore-transport/text/mollusk_crescent_MOONLAND - THORNS.txt').read_text()
+        text = (ROOT / 'reference/lore-transport/text/mollusk_crescent_MOONLAND - THORNS.txt').read_text(encoding='utf-8')
         self.assertTrue(text.strip().endswith('imbued through'))
         self.assertEqual([len(s['entries']) for s in biomes.RECORD['draft_seed_lists']], [148, 84])
         self.assertTrue(any(f['status'] == 'unresolved_theory' for f in biomes.PROFILES['NULL_FIELD_OMNI']['facts']))

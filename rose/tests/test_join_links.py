@@ -28,6 +28,7 @@ class JoinLinkTests(unittest.TestCase):
         cls.http.shutdown()
         cls.http.server_close()
         cls.thread.join()
+        server.DB.close()
         Path(cls.db.name).unlink(missing_ok=True)
 
     def get(self, path):

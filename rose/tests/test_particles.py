@@ -105,8 +105,12 @@ class ParticleTests(RoseTest):
     def test_snapshot_export_and_sqlite_restart_retain_particle_and_void_state(self):
         self.prepared();self.act('enter void_null');export=particles.export(self.w,self.p,world);self.assertNotIn('token',str(export));before=copy.deepcopy(self.w['substrate'])
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'particles.db'));server.save(self.w);loaded=server.fetch(self.w['code']);p=next(p for p in loaded['players'] if p['id']==self.p['id']);world.snapshot(loaded,p)
-            self.assertEqual(loaded['substrate'],before);self.assertEqual(p['percept'],self.p['percept'])
+            server.init_db(str(Path(tmp)/'particles.db'))
+            try:
+                server.save(self.w);loaded=server.fetch(self.w['code']);p=next(p for p in loaded['players'] if p['id']==self.p['id']);world.snapshot(loaded,p)
+                self.assertEqual(loaded['substrate'],before);self.assertEqual(p['percept'],self.p['percept'])
+            finally:
+                server.DB.close()
 
     def test_generation_and_import_mass_equal_all_retained_locations(self):
         self.prepared();self.act('enter void_null');self.act('advance void 0');self.act('return from void');self.w['paused']=True;particles.import_objects(self.w,self.p,self.imported(),world)

@@ -117,8 +117,12 @@ class EnvironmentTests(RoseTest):
     def test_legacy_migration_and_restart_retain_growth_projects_and_accounting(self):
         self.c.pop('lifecycle');world.snapshot(self.w,self.p);p=self.plan();lifecycle.register_planting(self.w,self.c,self.p,world)
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'environment.db'));server.save(self.w);loaded=server.fetch(self.w['code'])
-            self.assertEqual(loaded['cells'][world.key(*self.p['pos'])]['lifecycle'],self.c['lifecycle']);self.assertEqual(loaded['cells'][world.key(*self.p['pos'])]['scene']['tiles'][hx.key(p['pos'])]['passable'],False)
+            server.init_db(str(Path(tmp)/'environment.db'))
+            try:
+                server.save(self.w);loaded=server.fetch(self.w['code'])
+                self.assertEqual(loaded['cells'][world.key(*self.p['pos'])]['lifecycle'],self.c['lifecycle']);self.assertEqual(loaded['cells'][world.key(*self.p['pos'])]['scene']['tiles'][hx.key(p['pos'])]['passable'],False)
+            finally:
+                server.DB.close()
 
     def test_long_succession_stays_bounded_and_keeps_history_limits(self):
         lifecycle.register_planting(self.w,self.c,self.p,world)
