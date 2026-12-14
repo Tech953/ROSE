@@ -1,3 +1,24 @@
+# Windows Python suite and Start-Windows.bat — validation (14 December 2026)
+
+`.github/workflows/lore-checks.yml` now has a `windows-python` job named **Windows Python suite and launcher (Python)** on `windows-latest`. It installs Python 3.12 and Pillow, runs `python -m unittest discover -s tests -v` from `rose/`, then runs `rose/tools/start-windows-smoke.ps1`. It is additional: the five required checks and their names are unchanged, and the Windows job is not in the branch-protection rule.
+
+The smoke test starts the real `Start-Windows.bat` with a temporary `LOCALAPPDATA` and `BROWSER` set to a command that exits, so it opens no browser window. It waits up to 60 seconds for `/health`, checks `game: Rose` and version 0.19.0, loads `/` and checks `id="launcher"`, checks that the default `Rose\worlds.sqlite3` exists, and checks the startup text. It then stops the process tree with `taskkill /T /F` and removes its temporary folder. `Start-Windows.bat` now forwards its arguments (`%*`), so `-Port 18778` can run the same launcher beside a player host that holds 8778. The CI job passes no arguments and uses 8778.
+
+The recorded Windows run had 2 failures and 12 errors. Causes and fixes:
+
+- **Line endings.** `core.autocrlf=true` checked out LF files as CRLF. The art-direction source hashes cover LF bytes, so `test_exact_source_coverage_and_provenance` failed, and `test_monoliths` failed the same way once Pillow was installed. New `.gitattributes` sets `* -text` so a checkout writes the stored bytes, and `*.bat text eol=crlf` keeps the batch launcher usable by `cmd.exe`. A fresh worktree has LF reference files and a CRLF launcher.
+- **Text encoding.** `test_biomes` and `test_art_direction` read UTF-8 reference files with the platform default (`cp1252`). Those reads now pass `encoding='utf-8'`.
+- **Locked temporary databases.** Ten tests opened a temporary SQLite database and let the folder cleanup (or the join-link file unlink) run first; Windows held the file (`WinError 32`). `test_join_links`, `test_lifecycle`, `test_particles`, `test_photonics`, `test_research` (two tests), `test_vrex` (two), and `test_workshop_resonance` (two) now close `server.DB` in a `finally` before cleanup.
+- **Missing Pillow.** `test_monoliths` could not import in the recorded local run. The job installs Pillow, as the Linux Python job does; the local fixed run installed Pillow 13.0.0.
+
+Validation:
+
+- Local: a fresh worktree of the branch on this Windows 11 computer with Python 3.14.8 and Pillow 13.0.0 ran **583 tests in 196.340s** with `py -3 -m unittest discover -s tests -v` from `rose/`. The result was `OK`; no failure or error.
+- Local launcher: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File rose/tools/start-windows-smoke.ps1 -Port 18778` printed `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:18778, created its default database and served the launcher page.` Two older Rose hosts on this computer held 8778, so the local smoke test used the forwarded port.
+- CI: pull request [12](https://github.com/Tech953/ROSE/pull/12) run [49220014654](https://github.com/Tech953/ROSE/actions/runs/49220014654) passed all six jobs on head `fe2fba3` in 208 seconds. **Windows Python suite and launcher (Python)** ([job 151419236942](https://github.com/Tech953/ROSE/actions/runs/49220014654/job/151419236942)) passed in 101 seconds; its log shows `Ran 583 tests in 70.650s` and `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:8778, created its default database and served the launcher page.` The five required checks passed.
+
+Limits: one `windows-latest` runner image; local Python is 3.14.8 32-bit, CI is 3.12. The smoke test checks startup, health, the launcher page, the database path and the startup text; it does not click the interface, does not test a real browser on Windows, and the page flows still run only on Linux. The Windows job is not required, so a red Windows run is visible but does not block a merge. Existing checkouts keep their old line endings until they are checked out again; a fresh clone gets the stored bytes.
+
 # Main creation, travel and field in Chromium — validation (13 December 2026)
 
 Extended `rose/tests/ui-lore-edit-browser.cjs` from the lore edit/delete flow to the main interface. The same required job starts a temporary host, database and Chromium profile, clears browser storage, and runs the flow at **1440×900** and **390×844**:

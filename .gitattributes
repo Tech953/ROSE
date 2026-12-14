@@ -1,0 +1,7 @@
+# Rose records the SHA-256 of its supplied reference files and tools. A Windows
+# checkout with core.autocrlf=true would rewrite line endings and break those
+# recorded values, so no file is converted on checkout or commit.
+* -text
+
+# cmd.exe needs CRLF for reliable batch parsing.
+*.bat text eol=crlf

@@ -194,29 +194,37 @@ class WorkshopResonanceTests(RoseTest):
         for pos in route[1:]:world.act(self.w,guest,dict(action='hex_move',target=hx.key(pos)))
         self.c['infrastructure']['stores']['power']=5
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'shared.db'));server.save(self.w)
-            old_revision=self.w['revision']
-            def request(p,revision,action,target):
-                return server.request(dict(op='act',code=self.w['code'],token=p['token'],revision=revision,intent=dict(action=action,target=target)))
-            first=request(self.p,old_revision,'particle_excite',node['id']);before=copy.deepcopy(server.fetch(self.w['code']))
-            with self.assertRaisesRegex(ValueError,'world changed'):request(guest,old_revision,'particle_excite',node['id'])
-            self.assertEqual(server.fetch(self.w['code']),before)
-            second=request(guest,first['state']['revision'],'particle_excite',node['id'])
-            self.assertEqual(second['state']['particles']['photonics']['input_energy'],2)
-            self.assertEqual(second['state']['particles']['photonics']['source_node'],node['id'])
-            self.assertEqual(second['state']['me']['last_check']['skill'],'light')
-            ledger=second['state']['scene']['infrastructure']['nodes']
-            events=next(n for n in ledger if n['id']==node['id'])['ledger']
-            self.assertEqual([n['actor'] for n in events if n.get('action')=='particle_excite'][-2:],[self.p['id'],guest['id']])
+            server.init_db(str(Path(tmp)/'shared.db'))
+            try:
+                server.save(self.w)
+                old_revision=self.w['revision']
+                def request(p,revision,action,target):
+                    return server.request(dict(op='act',code=self.w['code'],token=p['token'],revision=revision,intent=dict(action=action,target=target)))
+                first=request(self.p,old_revision,'particle_excite',node['id']);before=copy.deepcopy(server.fetch(self.w['code']))
+                with self.assertRaisesRegex(ValueError,'world changed'):request(guest,old_revision,'particle_excite',node['id'])
+                self.assertEqual(server.fetch(self.w['code']),before)
+                second=request(guest,first['state']['revision'],'particle_excite',node['id'])
+                self.assertEqual(second['state']['particles']['photonics']['input_energy'],2)
+                self.assertEqual(second['state']['particles']['photonics']['source_node'],node['id'])
+                self.assertEqual(second['state']['me']['last_check']['skill'],'light')
+                ledger=second['state']['scene']['infrastructure']['nodes']
+                events=next(n for n in ledger if n['id']==node['id'])['ledger']
+                self.assertEqual([n['actor'] for n in events if n.get('action')=='particle_excite'][-2:],[self.p['id'],guest['id']])
+            finally:
+                server.DB.close()
 
     def test_long_constructed_workshop_target_passes_only_scoped_request_limit(self):
         self.rig();node=self.other_rig();self.approach(node);target=node['id']+'|violet:alternating'
         self.assertGreater(len(target),30)
         with tempfile.TemporaryDirectory() as tmp:
-            server.init_db(str(Path(tmp)/'long-id.db'));server.save(self.w)
-            request=dict(op='act',code=self.w['code'],token=self.p['token'],revision=self.w['revision'])
-            with self.assertRaisesRegex(ValueError,'Invalid proposed action'):
-                server.request(dict(**request,intent=dict(action='structure_inspect',target='x'*31)))
-            result=server.request(dict(**request,intent=dict(action='particle_tune',target=target)))
-            self.assertEqual(result['state']['particles']['photonics']['source_node'],node['id'])
-            self.assertEqual(result['state']['particles']['photonics']['mode'],'alternating')
+            server.init_db(str(Path(tmp)/'long-id.db'))
+            try:
+                server.save(self.w)
+                request=dict(op='act',code=self.w['code'],token=self.p['token'],revision=self.w['revision'])
+                with self.assertRaisesRegex(ValueError,'Invalid proposed action'):
+                    server.request(dict(**request,intent=dict(action='structure_inspect',target='x'*31)))
+                result=server.request(dict(**request,intent=dict(action='particle_tune',target=target)))
+                self.assertEqual(result['state']['particles']['photonics']['source_node'],node['id'])
+                self.assertEqual(result['state']['particles']['photonics']['mode'],'alternating')
+            finally:
+                server.DB.close()

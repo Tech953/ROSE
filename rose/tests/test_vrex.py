@@ -186,23 +186,31 @@ class VrexTests(RoseTest):
     def test_persistent_state_replays_exactly_and_exports_without_tokens_or_mutation(self):
         v,node=self.prepared();self.act('pump vrex');self.act('test vrex')
         with tempfile.TemporaryDirectory() as temp:
-            server.init_db(str(Path(temp)/'vrex.db'));server.save(self.w);loaded=server.fetch(self.w['code'])
-            retained=loaded['substrate']['fields'][self.field()['address']]['vrex'];self.assertEqual(retained,v)
-            a=copy.deepcopy(v);b=copy.deepcopy(retained);vrex.advance(a);vrex.advance(b);self.assertEqual(a,b)
-            before=server.fetch(self.w['code']);raw=server.request(dict(op='vrex_export',code=self.w['code'],token=self.p['token']))
-            self.assertEqual(raw['format'],'Rose-VREX-systems');self.assertEqual(raw['state'],v)
-            self.assertNotIn(self.p['token'],json.dumps(raw));self.assertEqual(server.fetch(self.w['code']),before)
+            server.init_db(str(Path(temp)/'vrex.db'))
+            try:
+                server.save(self.w);loaded=server.fetch(self.w['code'])
+                retained=loaded['substrate']['fields'][self.field()['address']]['vrex'];self.assertEqual(retained,v)
+                a=copy.deepcopy(v);b=copy.deepcopy(retained);vrex.advance(a);vrex.advance(b);self.assertEqual(a,b)
+                before=server.fetch(self.w['code']);raw=server.request(dict(op='vrex_export',code=self.w['code'],token=self.p['token']))
+                self.assertEqual(raw['format'],'Rose-VREX-systems');self.assertEqual(raw['state'],v)
+                self.assertNotIn(self.p['token'],json.dumps(raw));self.assertEqual(server.fetch(self.w['code']),before)
+            finally:
+                server.DB.close()
 
     def test_stale_shared_request_cannot_charge_or_change_stimulus(self):
         v,node=self.prepared();second=world.add_player(self.w,'Sam','NanoClad Scout')
         world.snapshot(self.w,second);second['local']['pos']=self.p['local']['pos'][:]
         with tempfile.TemporaryDirectory() as temp:
-            server.init_db(str(Path(temp)/'shared.db'));server.save(self.w)
-            rev=self.w['revision'];server.request(dict(op='act',code=self.w['code'],token=self.p['token'],revision=rev,intent=dict(action='vrex_pump',target=node['id'])))
-            before=server.fetch(self.w['code'])
-            with self.assertRaisesRegex(ValueError,'changed|refresh'):
-                server.request(dict(op='act',code=self.w['code'],token=second['token'],revision=rev,intent=dict(action='vrex_stimulus',target=node['id']+'|0.42:1.9')))
-            self.assertEqual(server.fetch(self.w['code']),before)
+            server.init_db(str(Path(temp)/'shared.db'))
+            try:
+                server.save(self.w)
+                rev=self.w['revision'];server.request(dict(op='act',code=self.w['code'],token=self.p['token'],revision=rev,intent=dict(action='vrex_pump',target=node['id'])))
+                before=server.fetch(self.w['code'])
+                with self.assertRaisesRegex(ValueError,'changed|refresh'):
+                    server.request(dict(op='act',code=self.w['code'],token=second['token'],revision=rev,intent=dict(action='vrex_stimulus',target=node['id']+'|0.42:1.9')))
+                self.assertEqual(server.fetch(self.w['code']),before)
+            finally:
+                server.DB.close()
 
     def test_invalid_ledgers_fail_without_numerical_repair(self):
         for key,value in [('bank',True),('bank',-1.),('k',float('nan')),('k',-1.)]:
