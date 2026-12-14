@@ -6,6 +6,8 @@ The check uses the runner's Chrome at `C:/Program Files/Google/Chrome/Applicatio
 
 Local Windows: this Windows 11 computer with Python 3.14.8 and Bun 1.4.2 ran `bun tests/ui-lore-edit-browser.cjs` from `rose/` and printed `PASS: browser checks — 199 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.` with exit code 0.
 
+CI: pull request [15](https://github.com/Tech953/ROSE/pull/15) run [49227110553](https://github.com/Tech953/ROSE/actions/runs/49227110553) passed all six jobs on head `f788f19` in 166 seconds. **Windows Python suite and launcher (Python)** ([job 151442044280](https://github.com/Tech953/ROSE/actions/runs/49227110553/job/151442044280)) passed; its log shows `Ran 583 tests in 55.349s`, `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:8778, created its default database and served the launcher page.`, and `PASS: browser checks — 199 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.` The browser step took 17 seconds.
+
 Limits: one `windows-latest` runner image with its installed Chrome version, not a pinned browser. The check does not cover Edge, Firefox, a headed browser, or a real player's Windows computer. The Python suite and launcher smoke test still run before it. The job's displayed name stays for the required-check rule.
 
 # Six required checks on main — validation (14 December 2026)
