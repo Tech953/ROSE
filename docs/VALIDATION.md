@@ -1,3 +1,15 @@
+# Windows Chromium creation, travel and field — validation (14 December 2026)
+
+The required **Windows Python suite and launcher (Python)** job now sets up Bun 1.4.2 and runs `rose/tests/ui-lore-edit-browser.cjs` on `windows-latest` after the Python suite and the `Start-Windows.bat` smoke test. The job keeps its displayed name because that name is the required status check. A failure in the Chromium check fails the required job and blocks a merge.
+
+The check uses the runner's Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`. It starts its own temporary host, SQLite database and Chrome profile, then stops both processes and removes the folder. It runs the lore edit, image removal and delete flow at 390 and 320 pixels, and creation, travel and field at 1440 and 390 pixels with keyboard focus. It reports 199 checks.
+
+Local Windows: this Windows 11 computer with Python 3.14.8 and Bun 1.4.2 ran `bun tests/ui-lore-edit-browser.cjs` from `rose/` and printed `PASS: browser checks — 199 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.` with exit code 0.
+
+CI: pull request [15](https://github.com/Tech953/ROSE/pull/15) run [49227110553](https://github.com/Tech953/ROSE/actions/runs/49227110553) passed all six jobs on head `f788f19` in 166 seconds. **Windows Python suite and launcher (Python)** ([job 151442044280](https://github.com/Tech953/ROSE/actions/runs/49227110553/job/151442044280)) passed; its log shows `Ran 583 tests in 55.349s`, `PASS: Start-Windows.bat started Rose 0.19.0 at http://127.0.0.1:8778, created its default database and served the launcher page.`, and `PASS: browser checks — 199 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, with keyboard focus.` The browser step took 17 seconds.
+
+Limits: one `windows-latest` runner image with its installed Chrome version, not a pinned browser. The check does not cover Edge, Firefox, a headed browser, or a real player's Windows computer. The Python suite and launcher smoke test still run before it. The job's displayed name stays for the required-check rule.
+
 # Six required checks on main — validation (14 December 2026)
 
 Added **Windows Python suite and launcher (Python)** to the required status checks on `main`. `PATCH /repos/Tech953/ROSE/branches/main/protection/required_status_checks` returned `200` with `strict: false` and six contexts under the GitHub Actions app (`app_id` 15368):

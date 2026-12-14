@@ -1,5 +1,6 @@
 # Unreleased
 
+- Run the Chromium creation, travel and field check on Windows: the required Windows job now runs `tests/ui-lore-edit-browser.cjs` with Bun on `windows-latest`, after the Python suite and the `Start-Windows.bat` smoke test. The job name stays for branch protection.
 - Require the Windows check on `main`: the Windows Python suite and launcher job is now the sixth required status check.
 - Add a `windows-latest` check that runs every Python test and the real `Start-Windows.bat` launcher, and fix the Windows-only failures: keep recorded file bytes with `.gitattributes`, read reference text as UTF-8, and close temporary SQLite connections before cleanup. The batch launcher now forwards command-line arguments.
 - Drive the main interface in Chromium, not only the lore page: the existing required browser job now opens **NEW PROJECT** and a starter template by keyboard, checks the creation Tab order and focus rings, creates and starts a world, opens the world map, travels to a coordinate, enters the local field, and checks canvas paint, responsive control stacking, accessible names and the 1/2 cursor keys at 1440×900 and 390×844. The lore flow still runs at 390 and 320 pixels, and the job keeps its name so the branch-protection context does not change.

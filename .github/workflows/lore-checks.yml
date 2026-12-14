@@ -128,9 +128,10 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   # Windows is the main play path. This job runs the same Python suite as the
-  # Linux job on windows-latest and then starts the real Start-Windows.bat
-  # launcher, checks its host, page and saved-worlds path, and stops it. Its
-  # name is required on main; do not rename it without updating protection.
+  # Linux job on windows-latest, starts the real Start-Windows.bat launcher, and
+  # runs the existing Chromium creation, travel and field check. Its displayed
+  # name stays for the required-check rule; do not rename it without updating
+  # protection.
   windows-python:
     name: Windows Python suite and launcher (Python)
     runs-on: windows-latest
@@ -154,6 +155,19 @@ jobs:
       - name: Smoke-test Start-Windows.bat
         working-directory: rose
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./tools/start-windows-smoke.ps1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      # This is the same check as the Linux browser job: the lore edit/delete
+      # flow at 390 and 320 pixels, then creation, travel and field at 1440 and
+      # 390 pixels with keyboard focus. It finds Chrome at the runner's standard
+      # Program Files path and starts its own temporary host and profile.
+      - name: Run the Chromium creation, travel and field checks
+        working-directory: rose
+        run: bun tests/ui-lore-edit-browser.cjs
 
   engine-pages:
     name: Whole engine page tests
