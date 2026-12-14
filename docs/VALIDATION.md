@@ -1,3 +1,15 @@
+# Chromium save and resume — validation (14 December 2026)
+
+Extended `rose/tests/ui-lore-edit-browser.cjs` with a save and resume flow at 1440×900. After the main flow creates a world, travels to `WORLD [-9.80,3.20]` and enters the local field, the check opens the world map and records the seat and visible state. It then removes the tab's `sessionStorage` seat, reloads the page, focuses **RESUME SAVED SESSION**, checks its focus ring and activates it. It checks that the launcher names the recorded seat and room, that the same seat and room return, and that the explorer name, supplies, character sheet and traveled point are unchanged.
+
+The check then closes the page, stops the host, checks the database file on disk, starts a new host on the same port and database, reloads and resumes again. It checks the same facts after the restart. The page is closed before the host stops, so the intentional disconnect cannot leave a false page error. The world map status may be `ARRIVED` or `STOPPED`; entering the field ends the route but keeps the point.
+
+Local Windows: this Windows 11 computer with Python 3.14.8 and Bun 1.4.2 ran `bun tests/ui-lore-edit-browser.cjs` from `rose/` twice in a row. Both runs printed `PASS: browser checks — 222 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a reload and a host restart at 1440px, with keyboard focus.` with exit code 0.
+
+CI: pull request [16](https://github.com/Tech953/ROSE/pull/16) run [49338870919](https://github.com/Tech953/ROSE/actions/runs/49338870919) passed all six jobs on head `04307ea` in 187 seconds. The **Windows Python suite and launcher (Python)** job ([151828201134](https://github.com/Tech953/ROSE/actions/runs/49338870919/job/151828201134)) passed in 126 seconds; its log shows `Ran 583 tests in 68.969s`, the `Start-Windows.bat` smoke PASS line, and `PASS: browser checks — 222 checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a reload and a host restart at 1440px, with keyboard focus.` The **Edit, image removal and delete at 390px and 320px** job ([151828201059](https://github.com/Tech953/ROSE/actions/runs/49338870919/job/151828201059)) passed in 41 seconds with the same 222-check line.
+
+Limits: the save/resume flow runs at 1440×900 only, with headless Chrome on one `windows-latest` or Ubuntu runner and one local Windows computer. It checks one recorded seat, not a second explorer, a cleared browser profile, or a save opened by a different Rose version. The lore flow stays at 390 and 320 pixels and the main flow at 1440 and 390.
+
 # Windows Chromium creation, travel and field — validation (14 December 2026)
 
 The required **Windows Python suite and launcher (Python)** job now sets up Bun 1.4.2 and runs `rose/tests/ui-lore-edit-browser.cjs` on `windows-latest` after the Python suite and the `Start-Windows.bat` smoke test. The job keeps its displayed name because that name is the required status check. A failure in the Chromium check fails the required job and blocks a merge.
