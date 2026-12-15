@@ -2,9 +2,10 @@
 /*
  Repeatable Chromium checks for the lore edit, JPEG removal and delete flow,
  plus the main creation, travel, field and save/resume flows at desktop and
- mobile widths. The save/resume flow reloads with the tab seat kept so the page
- resumes automatically, then clears the tab seat, reloads, resumes the recorded
- seat, restarts the host on the same database and resumes again.
+ mobile widths. The save/resume flow runs at 1440 and 390 pixels: it reloads
+ with the tab seat kept so the page resumes automatically, then clears the tab
+ seat, reloads, resumes the recorded seat, restarts the host on the same
+ database and resumes again.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -728,6 +729,8 @@ async function main() {
 
     const runSaveResume = async width => {
       const label = `${width} save/resume`;
+      const height = width > 760 ? 900 : 844;
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       const routeBefore = await openWorldMap(`${label} before reload`);
       // Entering the local field stops the route but keeps the arrival point.
       check(`${label}: the world map shows the arrival before the reload`, /^STOPPED/.test(routeBefore) && /WORLD \[-9\.80,3\.20\]/.test(routeBefore), routeBefore);
@@ -969,12 +972,13 @@ async function main() {
     await runMain(1440, 'desktop');
     await runSaveResume(1440);
     await runMain(390, 'mobile');
+    await runSaveResume(390);
 
     const relevantLogs = logs.filter(entry => !/favicon\.ico/.test(entry.url || ''));
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px, with keyboard focus.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px and 390px, with keyboard focus.`;
   } finally {
     await cleanup();
   }
