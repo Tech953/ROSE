@@ -2,8 +2,9 @@
 /*
  Repeatable Chromium checks for the lore edit, JPEG removal and delete flow,
  plus the main creation, travel, field and save/resume flows at desktop and
- mobile widths. The save/resume flow clears the tab seat, reloads, resumes the
- recorded seat, restarts the host on the same database and resumes again.
+ mobile widths. The save/resume flow reloads with the tab seat kept so the page
+ resumes automatically, then clears the tab seat, reloads, resumes the recorded
+ seat, restarts the host on the same database and resumes again.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -671,6 +672,7 @@ async function main() {
       const stored = raw ? JSON.parse(raw) : null;
       return {
         stored: stored ? { id: stored.id, code: stored.code } : null,
+        entryHidden: document.getElementById('entry').hidden,
         gameHidden: document.getElementById('game').hidden,
         connection: document.getElementById('connection').textContent,
         worldCode: document.getElementById('world-code').textContent,
@@ -736,6 +738,24 @@ async function main() {
       check(`${label}: the seat keeps the explorer name`, before.me.includes(`Browser ${width}`), before.me);
       check(`${label}: the seat keeps its supplies`, before.inventory.length > 0, before.inventory);
       check(`${label}: the page has no error before the reload`, before.error === '', before.error);
+
+      // A plain reload keeps the tab seat, so the page resumes without RESUME.
+      check(`${label}: the tab and the browser hold the same seat before the plain reload`, Boolean(before.stored) && before.stored.id === seat.id && before.stored.code === seat.code, { tab: before.stored, recorded: { id: seat.id, code: seat.code } });
+      const plainLoaded = cdp.waitFor('Page.loadEventFired');
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await plainLoaded;
+      await waitUntil(`document.readyState === 'complete' && document.getElementById('entry').hidden && !document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED' && window.RoseCreator && window.RoseCreator.ready`, `${label} automatic resume after a plain reload`, 30000);
+      await sleep(400);
+      const auto = await pageFacts();
+      check(`${label}: a plain reload resumes automatically without RESUME`, auto.entryHidden && !auto.gameHidden && auto.connection === 'HOST CONNECTED' && auto.error === '', auto);
+      check(`${label}: the plain reload resumes the same seat`, Boolean(auto.stored) && auto.stored.id === before.stored.id && auto.stored.code === before.stored.code && auto.worldCode.includes(before.stored.code), { before: before.stored, after: auto.stored, worldCode: auto.worldCode });
+      check(`${label}: the plain reload keeps the explorer, supplies and character sheet`, auto.me.includes(`Browser ${width}`) && auto.inventory === before.inventory && auto.sheet === before.sheet, { me: auto.me, inventory: auto.inventory, sameSheet: auto.sheet === before.sheet });
+      const autoSeat = await evaluate(`JSON.parse(sessionStorage.getItem('rose-session'))`);
+      const worldAfterPlain = await readState(autoSeat);
+      const plainDiff = worldDiff(worldBefore, worldAfterPlain);
+      check(`${label}: the plain reload keeps the saved world`, plainDiff.length === 0, { changed: plainDiff });
+      const routeAfterPlain = await openWorldMap(`${label} after plain reload`);
+      check(`${label}: the plain reload keeps the traveled point`, /^STOPPED/.test(routeAfterPlain) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterPlain), routeAfterPlain);
 
       // A closed tab loses its sessionStorage seat but keeps the recorded seat in localStorage.
       await evaluate(`sessionStorage.removeItem('rose-session'); true`);
@@ -954,7 +974,7 @@ async function main() {
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a reload and a host restart at 1440px, with keyboard focus.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px, with keyboard focus.`;
   } finally {
     await cleanup();
   }
