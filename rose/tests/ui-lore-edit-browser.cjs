@@ -8,8 +8,9 @@
  database and resumes again. After each resume the flow checks that the
  launcher, the game panel and the world map have no horizontal scroll and no
  edge overflow. It also checks the dated startup copies in the backups folder,
- the launcher save protection panel, the host save copy download, and a restore
- through the launcher file picker.
+ the launcher save protection panel, the host save copy download, a restore
+ through the launcher file picker, and recovery mode after startup damage with
+ restore from a dated backup list and from an uploaded save copy.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -862,6 +863,155 @@ async function main() {
       check(`${label}: the restarted world keeps the traveled point`, /^STOPPED/.test(routeAfterRestart) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterRestart), routeAfterRestart);
     };
 
+    const runRecovery = async () => {
+      const backupDir = path.join(temp, 'backups');
+      const closePage = async label => {
+        await evaluate(`sessionStorage.removeItem('rose-session'); true`);
+        await cdp.send('Page.navigate', { url: 'about:blank' });
+        let blank = false;
+        for (let attempt = 0; attempt < 100 && !blank; attempt++) {
+          try { blank = await evaluate(`location.href === 'about:blank' && document.readyState === 'complete'`); } catch {}
+          if (!blank) await sleep(100);
+        }
+        check(`${label}: the page is closed before the host stops`, blank, blank);
+        await sleep(500);
+        await stopProcess(host, 'Rose host');
+        host = null;
+      };
+      const openRecoveryLauncher = async (width, height, label) => {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        const loaded = cdp.waitFor('Page.loadEventFired');
+        await cdp.send('Page.navigate', { url: base + '/' });
+        await loaded;
+        await waitUntil(`document.readyState === 'complete' && document.getElementById('save-recovery') && !document.getElementById('save-recovery').hidden && /not a SQLite database/.test(document.getElementById('save-recovery-reason').textContent)`, `${label} recovery launcher`, 20000);
+        await sleep(250);
+        const facts = await evaluate(`(() => {
+          const panel = document.getElementById('save-recovery'), reason = document.getElementById('save-recovery-reason');
+          const select = document.getElementById('save-backup-select'), wrap = document.getElementById('save-backups');
+          const grid = document.getElementById('launcher-grid'), download = document.getElementById('save-download');
+          const rect = panel.getBoundingClientRect();
+          return {
+            visible: !panel.hidden && panel.offsetParent !== null,
+            reason: reason.textContent,
+            gridHidden: grid.hidden && grid.offsetParent === null,
+            downloadHidden: download.hidden && download.offsetParent === null,
+            wrapVisible: !wrap.hidden && wrap.offsetParent !== null,
+            options: [...select.options].map(option => ({ value: option.value, text: option.textContent })),
+            placeholder: select.value,
+            intro: document.getElementById('save-protection-intro').textContent,
+            left: Math.round(rect.left), right: Math.round(rect.right), width: innerWidth,
+            error: document.getElementById('error').textContent,
+          };
+        })()`);
+        check(`${label}: the recovery panel is visible and explains the damage`, facts.visible && /recovery mode/.test(facts.reason) && /not a SQLite database/.test(facts.reason) && facts.reason.includes(database) && facts.reason.includes('backups') && facts.left >= 0 && facts.right <= facts.width, facts);
+        check(`${label}: the launcher hides project creation and download during recovery`, facts.gridHidden && facts.downloadHidden && /recovery mode/.test(facts.intro), facts);
+        check(`${label}: the launcher lists checked dated backups`, facts.wrapVisible && facts.options.length >= 2 && facts.options[0].value === '' && facts.options.slice(1).every(option => /^worlds-(?:before-restore-)?\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.sqlite3$/.test(option.value) && /saved worlds?/.test(option.text)), facts.options);
+        check(`${label}: no launcher error appears with the recovery panel`, facts.error === '', facts.error);
+        return facts;
+      };
+      const restoredFacts = async label => {
+        const facts = await evaluate(`({
+          message: document.getElementById('save-message').textContent,
+          recoveryHidden: document.getElementById('save-recovery').hidden,
+          gridHidden: document.getElementById('launcher-grid').hidden,
+          downloadHidden: document.getElementById('save-download').hidden,
+          selectValue: document.getElementById('save-backup-select').value,
+          backupConfirmHidden: document.getElementById('save-backup-restore').hidden,
+          fileConfirmHidden: document.getElementById('save-restore').hidden,
+          inputValue: document.getElementById('save-restore-file').value,
+          intro: document.getElementById('save-protection-intro').textContent,
+          error: document.getElementById('error').textContent,
+        })`);
+        check(`${label}: recovery mode clears after the restore`, facts.recoveryHidden && !facts.gridHidden && !facts.downloadHidden && /Rose copies the saved-worlds database/.test(facts.intro) && facts.selectValue === '' && facts.backupConfirmHidden && facts.fileConfirmHidden && facts.inputValue === '' && facts.error === '', facts);
+        return facts;
+      };
+
+      // First recovery: restore the newest dated startup backup through the launcher at 1440px.
+      const label = '1440 recovery';
+      await closePage(label);
+      const damaged = Buffer.from('damaged startup database bytes '.repeat(80));
+      fs.writeFileSync(database, damaged);
+      const outputStart = hostOutput.length;
+      await startHostWithRetry();
+      const health = await fetchWithTimeout(base + '/health').then(response => response.json());
+      check(`${label}: a damaged database starts the host in recovery mode`, health.recovery === true, health);
+      const startupText = hostOutput.slice(outputStart);
+      check(`${label}: the host prints the recovery message`, /recovery mode/.test(startupText) && /not a SQLite database/.test(startupText) && startupText.includes(database) && startupText.includes('backups'), startupText);
+      check(`${label}: the damaged database file is unchanged on startup`, fs.readFileSync(database).equals(damaged), { size: fs.readFileSync(database).length });
+      const status = await fetchWithTimeout(base + '/save-status').then(response => response.json());
+      check(`${label}: the status route reports recovery and lists dated backups`, status.recovery === true && /not a SQLite database/.test(status.error) && Array.isArray(status.backups) && status.backups.length >= 1, status);
+      const apiRefused = await fetchWithTimeout(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'state', code: 'AAAAAAAA', id: 'x', token: 'y' }) });
+      const apiBody = await apiRefused.json();
+      check(`${label}: game requests are refused with a recovery message`, apiRefused.status === 503 && /recovery mode/.test(apiBody.error), { status: apiRefused.status, body: apiBody });
+      const facts = await openRecoveryLauncher(1440, 900, label);
+      const recoveryLayout = await mainMeasure();
+      checkNoOverflow(1440, 'launcher in recovery', recoveryLayout);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+      await sleep(250);
+      const narrowLayout = await mainMeasure();
+      checkNoOverflow(390, 'launcher in recovery', narrowLayout);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await sleep(200);
+      const backupName = facts.options.find(option => option.value).value;
+      const backupWorlds = Number((facts.options.find(option => option.value === backupName).text.match(/(\d+) saved worlds?/) || [])[1]);
+      await evaluate(`(() => { const select = document.getElementById('save-backup-select'); select.value = ${JSON.stringify(backupName)}; select.dispatchEvent(new Event('change', { bubbles: true })); return select.value; })()`);
+      await waitUntil(`!document.getElementById('save-backup-restore').hidden && document.getElementById('save-message').textContent.startsWith('Selected dated backup ')`, `${label} dated backup chosen`, 10000);
+      const chosen = await evaluate(`({ message: document.getElementById('save-message').textContent, confirm: document.getElementById('save-backup-restore').textContent, hidden: document.getElementById('save-backup-restore').hidden, fileHidden: document.getElementById('save-restore').hidden })`);
+      check(`${label}: the launcher asks before restoring the dated backup`, !chosen.hidden && chosen.fileHidden && chosen.confirm === 'REPLACE ALL WORLDS →' && chosen.message.includes(backupName) && /Press REPLACE ALL WORLDS to restore it/.test(chosen.message), chosen);
+      await evaluate(`document.getElementById('save-backup-restore').click(); true`);
+      await waitUntil(`(() => { const m = document.getElementById('save-message').textContent; return /^Restored \\d+ saved worlds? from /.test(m) && m.includes(${JSON.stringify(backupName)}) && m.includes('worlds-before-restore-') && m.endsWith('.sqlite3.'); })()`, `${label} dated backup restored`, 30000);
+      await waitUntil(`document.getElementById('save-recovery').hidden && !document.getElementById('launcher-grid').hidden && !document.getElementById('save-download').hidden && document.getElementById('save-backup-select').value === ''`, `${label} launcher back to normal`, 10000);
+      const restored = await restoredFacts(label);
+      const restoredCount = Number((restored.message.match(/^Restored (\d+) saved worlds?/) || [])[1]);
+      const safetyMatch = restored.message.match(/kept as (worlds-before-restore-[\w-]+\.sqlite3)\.$/);
+      const safetyPath = safetyMatch ? path.join(backupDir, safetyMatch[1]) : '';
+      check(`${label}: the dated backup restores its saved worlds through the launcher`, restoredCount === backupWorlds && restoredCount >= 1, { restoredCount, backupWorlds, message: restored.message });
+      check(`${label}: recovery keeps the damaged bytes as the safety copy`, Boolean(safetyPath) && fs.existsSync(safetyPath) && fs.readFileSync(safetyPath).equals(damaged), { safetyPath, size: safetyPath && fs.existsSync(safetyPath) ? fs.statSync(safetyPath).size : 0 });
+      check(`${label}: the restored database is a SQLite file again`, fs.readFileSync(database).subarray(0, 15).toString('ascii') === 'SQLite format 3', { size: fs.statSync(database).size });
+      const restoredLayout = await mainMeasure();
+      checkNoOverflow(1440, 'launcher after recovery restore', restoredLayout);
+      const healthAfter = await fetchWithTimeout(base + '/health').then(response => response.json());
+      const statusAfter = await fetchWithTimeout(base + '/save-status').then(response => response.json());
+      check(`${label}: the host leaves recovery mode and reports the restored database`, healthAfter.recovery === false && statusAfter.recovery === false && Array.isArray(statusAfter.backups) && statusAfter.backups.length >= 1, { healthAfter, statusAfter });
+      const created = await fetchWithTimeout(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'create', name: 'Recovery Check', build: 'Surveyor', seed: 'recovered', layout: 'legacy' }) });
+      const createdBody = await created.json();
+      check(`${label}: the recovered host creates a new saved world`, created.status === 200 && /^[A-Z2-9]{8}$/.test(createdBody.code || ''), { status: created.status, code: createdBody.code, error: createdBody.error });
+
+      // Second recovery: upload a downloaded save copy through the launcher at 390px.
+      const uploadLabel = '390 recovery';
+      const copyResponse = await fetchWithTimeout(base + '/save-copy');
+      const copyBytes = Buffer.from(await copyResponse.arrayBuffer());
+      const copyFile = path.join(temp, 'Rose-save-copy-recovery.sqlite3');
+      fs.writeFileSync(copyFile, copyBytes);
+      check(`${uploadLabel}: a save copy is downloaded before the damage`, copyResponse.status === 200 && copyBytes.subarray(0, 15).toString('ascii') === 'SQLite format 3', { status: copyResponse.status, size: copyBytes.length });
+      await closePage(uploadLabel);
+      const damagedAgain = Buffer.from('damaged database before upload restore '.repeat(80));
+      fs.writeFileSync(database, damagedAgain);
+      await startHostWithRetry();
+      const factsAgain = await openRecoveryLauncher(390, 844, uploadLabel);
+      const uploadLayout = await mainMeasure();
+      checkNoOverflow(390, 'launcher in recovery for upload', uploadLayout);
+      const doc = await cdp.send('DOM.getDocument', { depth: 0 });
+      const { nodeId: restoreInput } = await cdp.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#save-restore-file' });
+      await cdp.send('DOM.setFileInputFiles', { nodeId: restoreInput, files: [copyFile] });
+      await waitUntil(`!document.getElementById('save-restore').hidden && /^Selected “Rose-save-copy-recovery\\.sqlite3”\\./.test(document.getElementById('save-message').textContent)`, `${uploadLabel} chosen`, 10000);
+      const chosenUpload = await evaluate(`({ message: document.getElementById('save-message').textContent, confirm: document.getElementById('save-restore').textContent, hidden: document.getElementById('save-restore').hidden, backupValue: document.getElementById('save-backup-select').value, backupHidden: document.getElementById('save-backup-restore').hidden })`);
+      check(`${uploadLabel}: the launcher asks before restoring the uploaded copy`, !chosenUpload.hidden && chosenUpload.backupHidden && chosenUpload.backupValue === '' && chosenUpload.confirm === 'REPLACE ALL WORLDS →' && /Press REPLACE ALL WORLDS to restore it/.test(chosenUpload.message), chosenUpload);
+      await evaluate(`document.getElementById('save-restore').click(); true`);
+      await waitUntil(`(() => { const m = document.getElementById('save-message').textContent; return /^Restored \\d+ saved worlds? from Rose-save-copy-recovery\\.sqlite3\\./.test(m) && m.includes('worlds-before-restore-') && m.endsWith('.sqlite3.'); })()`, `${uploadLabel} uploaded copy restored`, 30000);
+      await waitUntil(`document.getElementById('save-recovery').hidden && !document.getElementById('launcher-grid').hidden && !document.getElementById('save-download').hidden && document.getElementById('save-backup-select').value === ''`, `${uploadLabel} launcher back to normal`, 10000);
+      const restoredUpload = await restoredFacts(uploadLabel);
+      const uploadSafety = (restoredUpload.message.match(/kept as (worlds-before-restore-[\w-]+\.sqlite3)\.$/) || [])[1];
+      const uploadSafetyPath = uploadSafety ? path.join(backupDir, uploadSafety) : '';
+      const uploadCount = Number((restoredUpload.message.match(/^Restored (\d+) saved worlds?/) || [])[1]);
+      check(`${uploadLabel}: the downloaded save copy restores through the recovery launcher`, uploadCount >= 1, { uploadCount, message: restoredUpload.message });
+      check(`${uploadLabel}: recovery keeps the damaged bytes before the upload restore`, Boolean(uploadSafetyPath) && fs.existsSync(uploadSafetyPath) && fs.readFileSync(uploadSafetyPath).equals(damagedAgain), { uploadSafetyPath });
+      const uploadHealth = await fetchWithTimeout(base + '/health').then(response => response.json());
+      check(`${uploadLabel}: the host leaves recovery mode after the uploaded restore`, uploadHealth.recovery === false && factsAgain.visible, { uploadHealth, factsAgain: factsAgain.visible });
+      const uploadRestoredLayout = await mainMeasure();
+      checkNoOverflow(390, 'launcher after recovery upload', uploadRestoredLayout);
+    };
+
     const getPack = async () => {
       const response = await fetchWithTimeout(base + '/lore-pack.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('GET /lore-pack.json failed: ' + response.status);
@@ -1019,12 +1169,13 @@ async function main() {
     await runSaveResume(1440);
     await runMain(390, 'mobile');
     await runSaveResume(390);
+    await runRecovery();
 
     const relevantLogs = logs.filter(entry => !/favicon\.ico/.test(entry.url || ''));
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px and 390px, dated startup copies, the save copy download and restore on the launcher, with keyboard focus.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px and 390px, dated startup copies, the save copy download and restore on the launcher, recovery mode after startup damage with dated backup restore at 1440px and downloaded copy restore at 390px, with keyboard focus.`;
   } finally {
     await cleanup();
   }

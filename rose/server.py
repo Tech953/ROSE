@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import sqlite3
 import threading
@@ -33,29 +34,47 @@ LOCK=threading.RLock()
 DB=None
 DB_PATH=None
 LORE_PACK=None
+RECOVERY=None
 NARRATOR=Narrator()
 ACTIVE={}
 PULSE_SECONDS=30
 STOP=threading.Event()
 
-def init_db(path):
-    global DB,LORE_PACK,DB_PATH
+def init_db(path,require_table=False):
+    global DB,LORE_PACK,DB_PATH,RECOVERY
     connection=None
     try:
         connection=sqlite3.connect(path,check_same_thread=False)
-        save_guard.inspect_connection(connection)
+        save_guard.inspect_connection(connection,require_table=require_table)
         connection.execute(save_guard.CREATE_TABLE);connection.commit()
     except (sqlite3.DatabaseError,save_guard.SaveError) as exc:
         if connection is not None:
             try:connection.close()
             except sqlite3.Error:pass
         raise save_guard.SaveError(save_guard.startup_message(path,str(exc))) from exc
-    DB=connection;DB_PATH=path;LORE_PACK=lore_pack.folder(path)
+    DB=connection;DB_PATH=path;LORE_PACK=lore_pack.folder(path);RECOVERY=None
+def enter_recovery(path,message):
+    """Keep the host available in recovery mode when the database cannot be opened."""
+    global DB,DB_PATH,LORE_PACK,RECOVERY
+    DB=None;DB_PATH=str(path);LORE_PACK=lore_pack.folder(str(path));RECOVERY=message
+def database_exists(path):
+    return str(path)!=':memory:' and Path(path).exists()
 def start_database(path):
     """Open the saved-worlds database and keep a dated copy of it for recovery."""
-    init_db(path)
+    init_db(path,require_table=database_exists(path))
     if str(path)==':memory:':return None
     return save_guard.copy_connection(DB,path)
+def start_database_or_recover(path):
+    """Start normally, or enter recovery mode with the clear startup reason."""
+    existed=database_exists(path)
+    try:init_db(path,require_table=existed)
+    except save_guard.SaveError as exc:
+        enter_recovery(path,str(exc))
+        return None,str(exc)
+    if str(path)==':memory:':return None,None
+    try:return save_guard.copy_connection(DB,path),None
+    except save_guard.SaveError as exc:
+        raise save_guard.SaveError(f'Rose could not write a checked startup save copy beside {path}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from exc
 def restore_database(raw):
     """Validate a save copy and replace every saved world, keeping the prior database."""
     world.require(isinstance(DB_PATH,str) and DB is not None,'The saved-worlds database is not open.')
@@ -90,6 +109,67 @@ def restore_database(raw):
         except OSError:pass
     ACTIVE.clear()
     return dict(restored=True,worlds=count,safety_copy=safety.name)
+def recover_database(raw):
+    """Replace a damaged database from a checked save copy and open it without a restart."""
+    global RECOVERY
+    world.require(RECOVERY is not None and isinstance(DB_PATH,str),'Rose is not in recovery mode.')
+    folder=save_guard.database_folder(DB_PATH)
+    temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
+    source=None
+    live=Path(DB_PATH)
+    safety=None
+    saved_sidecars=[]
+    try:
+        with open(temp,'wb') as handle:
+            handle.write(raw);handle.flush();os.fsync(handle.fileno())
+        source=sqlite3.connect(str(temp))
+        count=save_guard.inspect_connection(source,require_table=True)
+        source.close();source=None
+        if live.exists():
+            try:safety=save_guard.copy_file(DB_PATH,label=save_guard.BEFORE_RESTORE)
+            except OSError as exc:raise RuntimeError('The damaged database could not be kept as a safety copy. The file was not changed; check free disk space and folder permissions.') from exc
+        try:
+            os.replace(temp,DB_PATH)
+            for suffix in ('-journal','-wal','-shm'):
+                sidecar=Path(DB_PATH+suffix)
+                if sidecar.exists():
+                    kept=live.with_name('.rose-sidecar-'+secrets.token_hex(6)+suffix+'.tmp')
+                    os.replace(sidecar,kept)
+                    saved_sidecars.append((sidecar,kept))
+            init_db(DB_PATH)
+        except BaseException:
+            rollback_error=None
+            try:
+                if safety is not None:
+                    rollback=live.with_name(live.name+'.'+secrets.token_hex(4)+'.rollback.tmp')
+                    try:
+                        with open(safety,'rb') as src,open(rollback,'wb') as dst:
+                            shutil.copyfileobj(src,dst);dst.flush();os.fsync(dst.fileno())
+                        os.replace(rollback,live)
+                    finally:
+                        try:rollback.unlink()
+                        except OSError:pass
+                else:
+                    live.unlink(missing_ok=True)
+            except Exception:
+                logging.exception('Could not put back the damaged database after a failed recovery restore.')
+                rollback_error=RuntimeError(f'The save copy could not be restored and the damaged file could not be put back automatically. Restore {safety.name if safety else DB_PATH} from the backups folder before retrying.')
+            for sidecar,kept in saved_sidecars:
+                try:os.replace(kept,sidecar)
+                except OSError:logging.exception('Could not put back database sidecar %s',sidecar.name)
+            if rollback_error is not None:raise rollback_error
+            raise
+        else:
+            for sidecar,kept in saved_sidecars:
+                try:kept.unlink()
+                except OSError:pass
+    finally:
+        if source is not None:source.close()
+        try:temp.unlink()
+        except OSError:pass
+    RECOVERY=None
+    ACTIVE.clear()
+    return dict(restored=True,worlds=count,safety_copy=safety.name if safety else None)
 def save(w):
     encoded=json.dumps(w)
     with DB:
@@ -316,9 +396,14 @@ class Handler(BaseHTTPRequestHandler):
         files['/art-direction-preview.png']=('../docs/Rose-art-direction-comparison-v018.png','image/png')
         for index,name in enumerate(['CORP-E PRODUCTS.png','CORP-E PRODUCTS pt. 2.png','CODE.png','CODE FINAL.png']):
             files[f'/lore-transport-image-{index}.png']=('../reference/lore-transport/PROTOTYPE IMAGE v2/'+name,'image/png')
-        if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses()))
+        if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses(),recovery=RECOVERY is not None))
+        if self.path=='/save-status':
+            if not lore_pack.is_loopback(self.client_address[0]):return self.reply(403,dict(error=save_guard.SAME_COMPUTER))
+            backups=save_guard.list_backups(DB_PATH) if isinstance(DB_PATH,str) else []
+            return self.reply(200,dict(recovery=RECOVERY is not None,error=RECOVERY or '',backups=backups))
         if self.path=='/save-copy':
             if not lore_pack.is_loopback(self.client_address[0]):return self.reply(403,dict(error=save_guard.SAME_COMPUTER))
+            if RECOVERY is not None:return self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
             try:
                 with LOCK:data=save_guard.snapshot_bytes(DB,DB_PATH)
                 return self.reply(200,data,'application/vnd.sqlite3',{'Content-Disposition':f'attachment; filename="{save_guard.download_name()}"'})
@@ -438,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.save_write_allowed():return
             data=self.save_restore_body()
-            with LOCK:result=restore_database(data)
+            with LOCK:result=recover_database(data) if RECOVERY is not None else restore_database(data)
             self.reply(200,result)
         except save_guard.SaveError as exc:self.reply(400,dict(error='This save copy cannot be restored: '+str(exc)))
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
@@ -446,11 +531,44 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             logging.exception('Save restore failed')
             self.reply(500,dict(error='The save copy could not be restored. Your prior saved worlds are retained.'))
+    def save_backup_restore(self):
+        try:
+            if not self.save_write_allowed():return
+            n=self.request_length()
+            if self.headers.get('Content-Type','').split(';')[0].strip().lower()!='application/json':
+                if 0<n<=65536:self.drain_body(n)
+                raise ValueError('Choose a dated backup from the list.')
+            if not 0<n<=4096:
+                if 0<n<=65536:self.drain_body(n)
+                raise ValueError('Choose a dated backup from the list.')
+            self.connection.settimeout(10)
+            try:d=json.loads(self.rfile.read(n))
+            except (ValueError,UnicodeDecodeError):raise ValueError('Choose a dated backup from the list.')
+            if not isinstance(d,dict):raise ValueError('Choose a dated backup from the list.')
+            world.require(isinstance(DB_PATH,str),'The saved-worlds database is not set.')
+            path=save_guard.backup_path(DB_PATH,d.get('name'))
+            try:raw=path.read_bytes()
+            except OSError as exc:raise save_guard.SaveError('That dated backup could not be read.') from exc
+            with LOCK:result=recover_database(raw) if RECOVERY is not None else restore_database(raw)
+            result['source']=path.name
+            self.reply(200,result)
+        except save_guard.SaveError as exc:self.reply(400,dict(error='This dated backup cannot be restored: '+str(exc)))
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
+        except RuntimeError as exc:self.reply(500,dict(error=str(exc)))
+        except Exception:
+            logging.exception('Dated backup restore failed')
+            self.reply(500,dict(error='The dated backup could not be restored. Your prior saved worlds are retained.'))
     def do_POST(self):
         if self.path=='/lore-pack':return self.lore_pack_post()
         if self.path=='/save-restore':return self.save_restore()
+        if self.path=='/save-restore-backup':return self.save_backup_restore()
         try:
             world.require(self.path=='/api','Not found.')
+            if RECOVERY is not None:
+                self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
+                n=self.request_length()
+                if 0<n<=65536:self.drain_body(n)
+                return
             origin=self.headers.get('Origin')
             if origin:
                 from urllib.parse import urlparse
@@ -481,12 +599,14 @@ def main():
     if args.pulse_seconds<5:parser.error('World pulses must be at least 5 seconds apart.')
     PULSE_SECONDS=args.pulse_seconds;NARRATOR=Narrator(args.narrator_url,args.narrator_model)
     db=Path(args.db) if args.db else Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'Rose'/'worlds.sqlite3';db.parent.mkdir(parents=True,exist_ok=True)
-    try:startup_copy=start_database(str(db))
+    try:startup_copy,recovery=start_database_or_recover(str(db))
     except save_guard.SaveError as exc:raise SystemExit(str(exc)) from None
     except (OSError,sqlite3.Error) as exc:raise SystemExit(f'Rose could not write its startup save copy beside {db}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from None
     try:http=ThreadingHTTPServer((args.host,args.port),Handler)
     except OSError as exc:raise SystemExit(f'Cannot open port {args.port}: {exc}. Try --port 8777.')
-    lines=[f'ROSE {world.VERSION}',f'Open http://localhost:{args.port}',f'Worlds: {db}']
+    lines=[f'ROSE {world.VERSION}']
+    if recovery:lines.append(recovery)
+    lines.extend([f'Open http://localhost:{args.port}',f'Worlds: {db}'])
     if startup_copy:lines.append(f'Save copy: {startup_copy}')
     lines.append('Keep this window open. Ctrl+C stops the host.')
     print('\n'.join(lines),flush=True)
@@ -494,5 +614,6 @@ def main():
     if not args.no_browser:threading.Timer(.5,lambda:webbrowser.open(f'http://localhost:{args.port}')).start()
     try:http.serve_forever()
     except KeyboardInterrupt:pass
-    finally:STOP.set();worker.join(3);http.server_close();DB.close()
+    finally:STOP.set();worker.join(3);http.server_close()
+    if DB is not None:DB.close()
 if __name__=='__main__':main()

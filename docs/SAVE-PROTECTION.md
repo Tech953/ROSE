@@ -1,6 +1,6 @@
 # Save protection
 
-Added 15 December 2026. A saved world is the one part of Rose that play cannot rebuild. The host now keeps a dated SQLite copy when it starts, checks the database before use, and the launcher can download a save copy or restore one. The database and every copy stay on the host computer.
+Added 15 December 2026. Updated 15 December 2026: recovery mode for a damaged database at startup. A saved world is the one part of Rose that play cannot rebuild. The host now keeps a dated SQLite copy when it starts, checks the database before use, and starts in recovery mode when the database is damaged so the launcher can restore a dated backup or a downloaded save copy. The launcher also downloads a save copy and restores a chosen file. The database and every copy stay on the host computer.
 
 ## What is protected
 
@@ -30,7 +30,7 @@ Save copy: C:\Users\name\AppData\Local\Rose\backups\worlds-2026-12-15-141530.sql
 Keep this window open. Ctrl+C stops the host.
 ```
 
-Old copies are kept. Delete old files in `backups/` yourself when they are no longer useful. An in-memory database (`:memory:`) has no startup copy. If the host cannot write the startup copy, it stops with a clear message and does not start.
+Old copies are kept. Delete old files in `backups/` yourself when they are no longer useful. An in-memory database (`:memory:`) has no startup copy. If the host cannot write the startup copy for a good database, it stops with a clear message and does not start. A damaged database does not get a startup copy; the host starts in recovery mode instead.
 
 The copy is consistent even while worlds are open because it uses SQLite's backup API, not a plain file read. Copying `worlds.sqlite3` by hand still works, but stop the host first.
 
@@ -43,22 +43,43 @@ The copy is consistent even while worlds are open because it uses SQLite's backu
 3. Each state is valid JSON with `game` `Rose`, `engine_schema` `1` and the same `code` as its row.
 4. Each state has a `players` list of objects with text `id` and `token`, and a `cells` object whose values are objects.
 
-When a check fails, the host does not start, does not change the damaged file, and prints a message with the database path, the reason, the `backups/` folder and the next step:
+When a check fails at startup, the host starts in recovery mode, does not change the damaged file, and prints a message with the database path, the reason, the `backups/` folder and the next step:
 
 ```text
 Rose cannot use its saved-worlds database at C:\...\worlds.sqlite3: The database failed its integrity check: ...
-The host did not start and the file was not changed. Keep this file.
-Restore the newest dated copy in C:\...\backups or a save copy you downloaded in the launcher, then start Rose again.
+The host started in recovery mode and the file was not changed. Keep this file.
+Open the Rose launcher on this computer to restore a dated backup from C:\...\backups or a save copy you downloaded.
 ```
 
-A file that is not SQLite, a corrupt page, a broken JSON row, a non-Rose save, a mismatched room code, a damaged field record or a damaged player record each produce a clear reason. The same checks run on an uploaded save copy; a refused copy leaves every current world unchanged.
+A file that is not SQLite, a corrupt page, a broken JSON row, a non-Rose save, a mismatched room code, a damaged field record or a damaged player record each produce a clear reason. An existing database file with no `worlds` table, including an empty zero-byte file, also enters recovery mode instead of starting as a new empty save. A missing database file is created fresh as before. The same checks run on an uploaded save copy and on each dated backup in the launcher list; a refused copy leaves every current world and the damaged file unchanged.
+
+## Recovery mode
+
+When the startup check fails, the host keeps running in recovery mode instead of stopping:
+
+- The host prints the recovery message and serves the launcher at the usual address. The launcher shows a **RECOVERY MODE** panel with the reason and the database path. The two project cards and **DOWNLOAD SAVE COPY →** are hidden while the database is damaged.
+- `GET /health` reports `"recovery": true`. Game requests (`POST /api`) and save copy downloads (`GET /save-copy`) return `503` with a clear recovery message. The damaged database file is not changed.
+- The launcher lists checked dated backups from `backups/` and still accepts a downloaded save copy from the file picker. A restore from the list or from a file replaces the damaged database and leaves recovery mode without a host restart. If the restore is refused, the host stays in recovery mode and the damaged file stays unchanged.
+
+A restore in recovery mode follows this write order under the server's state lock:
+
+1. Write the chosen dated backup or uploaded file to a temporary file beside the database and check it with the damage checks.
+2. Copy the damaged live database's bytes to `backups/worlds-before-restore-YYYY-MM-DD-HHMMSS.sqlite3` with a raw file copy. The safety copy keeps the damaged bytes exactly.
+3. Replace the live database file with the checked temporary file by a same-folder atomic rename, then move stale `-journal`, `-wal` and `-shm` sidecar files aside so old rollback data cannot touch the restored database.
+4. Open and re-check the restored database. If this fails, put the safety copy's bytes and the moved sidecar files back and report the failure. On success, delete the moved sidecar files.
+5. Delete the temporary file, clear recovery mode and clear the in-memory clock activity list.
+
+The next game request uses the restored database. A safety copy made from a damaged database is raw damaged bytes, so it is kept on disk but is not offered in the dated backup list. If the safety copy cannot be written, the restore stops before replacing the damaged file.
 
 ## Launcher download and restore
 
 The launcher has a **SAVE PROTECTION** panel under the two project cards:
 
 - **DOWNLOAD SAVE COPY →** fetches a checked SQLite copy of the current database and saves it as `Rose-save-copy-YYYY-MM-DD-HHMMSS.sqlite3`. The copy includes worlds saved after the last host start.
-- **Restore save copy** opens a file picker for `.sqlite3` files up to 128 MiB. After a file is chosen, the message names it and asks for a second click on **REPLACE ALL WORLDS →**. The host checks the file, keeps a dated safety copy of the current database, then replaces all saved worlds with the copy's worlds.
+- **Restore dated backup** lists checked dated backups from `backups/` newest first. Startup copies and valid before-restore safety copies appear with their saved-world count. Select one and click **REPLACE ALL WORLDS →** to restore it.
+- **Restore save copy** opens a file picker for `.sqlite3` files up to 128 MiB. Select a downloaded save copy and click **REPLACE ALL WORLDS →** to restore it.
+
+Both restore choices ask for a second click. The host checks the file, keeps a dated safety copy of the current database, then replaces all saved worlds with the copy's worlds. In recovery mode the same controls restore the damaged database, and the panel shows the reason above them.
 
 The panel links to the full guide at `/save-protection-guide.txt`.
 
@@ -70,28 +91,30 @@ Restored 2 saved worlds from Rose-save-copy-2026-12-15-141530.sqlite3. The previ
 
 The safety copy sits in `backups/`. The host clears its in-memory clock activity list, so every room reconnects with normal polling. A browser seat that exists in the restored copy still works; a seat that does not exist is refused with the usual session message.
 
-A file is refused before any change when it is empty, larger than 128 MiB, not a readable SQLite database, has no `worlds` table, has a damaged or non-Rose world, or arrives with the wrong content type. A restore that fails while replacing the database is rolled back from the safety copy. If the live database is already damaged, the restore still replaces it from a good copy; the safety copy then keeps the damaged file's bytes.
+A file is refused before any change when it is empty, larger than 128 MiB, not a readable SQLite database, has no `worlds` table, has a damaged or non-Rose world, or arrives with the wrong content type. A restore in normal mode that fails while replacing the database is rolled back from the safety copy. If the live database is already damaged, a restore still replaces it from a good copy; the safety copy then keeps the damaged file's bytes.
 
 ## Same-computer rule
 
-The database holds every seat token, so both routes accept only requests from the host computer's loopback interface, checked with the connection's client address. A client on another computer receives `403` with:
+The database holds every seat token, so the save status list, both restore routes and the save copy download accept only requests from the host computer's loopback interface, checked with the connection's client address. A client on another computer receives `403` with:
 
 ```text
 Save copies can only be downloaded or restored from the host computer. Open Rose on the host and try again.
 ```
 
-Restore also refuses a cross-origin `Origin` header and requires `Content-Type: application/vnd.sqlite3`, which keeps a web page on the host computer from submitting a restore as a simple form post. A refused restore with a small declared body is drained before the reply so Windows does not reset the response; a body over 128 MiB is refused before it is read.
+Restore also refuses a cross-origin `Origin` header. Upload restore requires `Content-Type: application/vnd.sqlite3`; dated backup restore requires a JSON body with the backup `file name`. These rules keep a web page on the host computer from submitting a restore as a simple form post. A refused restore with a small declared body is drained before the reply so Windows does not reset the response; an upload body over 128 MiB is refused before it is read.
 
 ## Routes
 
 | Route | Method | Who | Result |
 | --- | --- | --- | --- |
-| `/save-copy` | GET | host loopback only | `200` with `application/vnd.sqlite3` and `Content-Disposition: attachment; filename="Rose-save-copy-<date>-<time>.sqlite3"` |
-| `/save-restore` | POST | host loopback only, same origin, `Content-Type: application/vnd.sqlite3` | `200` with `{ "restored": true, "worlds": N, "safety_copy": "<file name>" }` |
+| `/save-status` | GET | host loopback only | `200` with `{ "recovery": <bool>, "error": "<message or empty>", "backups": [{ "name": "<file>", "worlds": N, "kind": "startup" or "before-restore" }] }` |
+| `/save-copy` | GET | host loopback only | `200` with `application/vnd.sqlite3` and `Content-Disposition: attachment; filename="Rose-save-copy-<date>-<time>.sqlite3"`; `503` in recovery mode |
+| `/save-restore` | POST | host loopback only, same origin, `Content-Type: application/vnd.sqlite3` | `200` with `{ "restored": true, "worlds": N, "safety_copy": "<file name>" }`; works in recovery mode |
+| `/save-restore-backup` | POST | host loopback only, same origin, `Content-Type: application/json` with `{ "name": "<dated backup file>" }` | `200` with `{ "restored": true, "worlds": N, "safety_copy": "<file name>", "source": "<file name>" }`; works in recovery mode |
 
-Restore errors return JSON with an `error` message and status `400` (bad copy, wrong type, wrong origin, body too large), `403` (not the host computer) or `500` (an unexpected failure: the prior worlds are retained, or the failure names the safety copy to restore).
+Restore errors return JSON with an `error` message and status `400` (bad copy, wrong type, wrong origin, body too large, bad backup name), `403` (not the host computer), `500` (an unexpected failure: the prior worlds are retained, or the failure names the safety copy to restore) or `503` (game request or download while in recovery mode).
 
-## Write order
+## Normal-mode write order
 
 Under the server's state lock:
 
@@ -102,13 +125,13 @@ Under the server's state lock:
 5. On failure, copy the safety copy back into the live database and report the error.
 6. Delete the temporary file and clear the clock activity list.
 
-The download path copies the live database into a temporary file under the same lock, checks the copy, reads its bytes and deletes the temporary file.
+In both modes a failed rollback names the safety copy to restore, and a recovery-mode rollback puts back the damaged database bytes and any moved sidecar files. The recovery-mode write order is in **Recovery mode** above. The download path copies the live database into a temporary file under the same lock, checks the copy, reads its bytes and deletes the temporary file.
 
 ## Tests
 
-- `rose/tests/test_save_protection.py` covers dated copies on each start and repeated names within one second, the unchanged damaged file and clear message, corrupt pages, malformed and non-Rose rows, damaged field and player records, the command-line refusal and exit message, a checked dated download, restore with the safety copy and cleared clock activity, restoring over a damaged live database with its damaged bytes kept in the safety copy, refused bad copies with worlds unchanged, upload size, content type and origin refusals, and the LAN refusal for download and restore.
-- `rose/tests/ui-save-protection.cjs` runs in the interface smoke flow and covers the launcher download message, empty and oversized files, a damaged copy refused by the host with a clear message, and a successful restore naming the safety copy.
-- `rose/tests/ui-lore-edit-browser.cjs` checks the dated startup copies in `backups/`, the launcher panel, the dated save copy download, and a restore through the launcher file picker that keeps a dated safety copy at 1440×900 and 390×844 after each save/resume flow, along with the existing overflow checks.
+- `rose/tests/test_save_protection.py` covers dated copies on each start and repeated names within one second, the unchanged damaged file and clear recovery message, zero-byte and table-less existing files, corrupt pages, malformed and non-Rose rows, damaged field and player records, the recovery-mode command-line start and clear printed message, the checked backup list and safe backup names, a checked dated download, status listing, restoring a dated backup in normal mode, refused bad backup names and requests, restore with the safety copy and cleared clock activity, restoring over a damaged live database with its damaged bytes kept in the safety copy, recovery mode status and refusals, restoring a dated backup in recovery mode with the damaged bytes kept, restoring an uploaded save copy in recovery mode, safety-copy failure leaving the damaged file unchanged, rollback after an open failure restoring the damaged bytes and sidecar files, refused bad copies with the damaged file unchanged, upload size, content type and origin refusals, and the LAN refusal for status, download, backup restore and upload restore.
+- `rose/tests/ui-save-protection.cjs` runs in the interface smoke flow and covers the launcher dated backup list and restore, download message, empty and oversized files, a damaged copy refused by the host with a clear message, and a successful restore naming the safety copy.
+- `rose/tests/ui-lore-edit-browser.cjs` checks the dated startup copies in `backups/`, the launcher panel, the dated save copy download and restore, recovery mode after startup damage with a dated backup restore at 1440×900 and a downloaded save copy restore at 390×844, the damaged bytes kept as the safety copy, leaving recovery mode without a restart, and the existing overflow checks.
 
 ```sh
 cd rose
@@ -122,4 +145,6 @@ bun tests/ui-lore-edit-browser.cjs
 - Copies are made on host start and before a restore only. There is no timer, and no copy leaves the computer unless you download it.
 - A save copy restores all worlds at once. It does not restore one world, the lore pack or browser drafts.
 - The check covers SQLite structure and the fields every load needs. It does not replay every world's full history.
+- The dated backup list shows only files with dated backup names that pass the damage check. Other files in `backups/` are not listed or restorable from the launcher.
+- Recovery mode and the backup list are available only on the host computer's loopback interface. Other computers receive the same refusal as download and restore until a restore succeeds.
 - Seats that were connected during a restore keep their browser session until the next poll; a seat missing from the restored copy must join again.

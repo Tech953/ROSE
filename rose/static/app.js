@@ -4,7 +4,7 @@ const make=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textCont
 let session=RoseUI.session('sessionStorage'),state=null,busy=false,suggestion=null,catalog=null,loadedCharacterId=null;
 let sessionEpoch=0,readEpoch=0,polling=null,lastResultKey=null,pollError=null;
 $('resume').hidden=!RoseUI.session('localStorage');
-let entryMode=null,pendingInvite='',hostAddresses=[];
+let entryMode=null,pendingInvite='',hostAddresses=[],saveStatus={recovery:false,error:'',backups:[]};
 function rememberedName(){return RoseUI.read('localStorage','rose-name')||'';}
 function inviteOrigin(){
  const here=typeof location!=='undefined'?location:{},host=String(here.hostname||''),join=typeof RoseJoinQr!=='undefined'?RoseJoinQr:null;
@@ -15,7 +15,7 @@ function renderInvite(){
  const box=$('launcher-invite'),qr=$('launcher-qr'),link=$('launcher-join-url'),note=$('launcher-join-note');
  box.hidden=true;qr.hidden=false;qr.textContent='';link.textContent='';note.textContent='';
  const saved=RoseUI.session('localStorage');
- if(!saved||typeof RoseJoinQr==='undefined')return;
+ if(saveStatus.recovery||!saved||typeof RoseJoinQr==='undefined')return;
  const address=RoseJoinQr.url(inviteOrigin(),saved.code);
  if(!address){note.textContent='Open this host by its network address to show a scannable join code.';box.hidden=false;return;}
  try{const rendered=RoseJoinQr.svg(address,{scale:4,border:3,label:'Join link for room '+saved.code});qr.innerHTML=rendered.markup;link.textContent=address;}
@@ -51,6 +51,17 @@ $('saved-project-draft').onclick=()=>{$('project-load').click();openEntry('new')
 showLauncher();
 let saveCopyFile=null,saveCopyWorking=false;
 function saveMessage(text){$('save-message').textContent=text;}
+function renderSaveStatus(data){
+ const recovery=Boolean(data?.recovery),backups=Array.isArray(data?.backups)?data.backups:[];
+ saveStatus={recovery,error:data?.error||'',backups};
+ $('save-recovery').hidden=!recovery;$('save-recovery-reason').textContent=recovery?saveStatus.error:'';
+ $('launcher-grid').hidden=recovery;$('save-download').hidden=recovery;
+ $('save-protection-intro').textContent=recovery?'Rose is in recovery mode. Restore a dated backup or a downloaded save copy. Restoring replaces every saved world on this host.':'Rose copies the saved-worlds database into a dated file in its backups folder when the host starts. Download a copy to keep somewhere else, or restore a copy you downloaded. Restoring replaces every saved world on this host.';
+ if(recovery&&!$('entry-form-panel').hidden){entryMode=null;$('entry-form-panel').hidden=true;$('character-builder').hidden=true;$('launcher').hidden=false;}
+ const select=$('save-backup-select');select.replaceChildren(new Option('Choose a dated backup…',''),...backups.map(b=>new Option(`${b.name}${b.worlds===1?' · 1 saved world':` · ${b.worlds} saved worlds`}${b.kind==='before-restore'?' · before restore':''}`,b.name)));select.value='';$('save-backup-restore').hidden=true;$('save-backups').hidden=!backups.length;
+ renderInvite();
+}
+async function loadSaveStatus(){try{const response=await fetch('/save-status');if(!response.ok)return;renderSaveStatus(await response.json());}catch{}}
 $('save-download').onclick=async()=>{
  if(saveCopyWorking)return;saveCopyWorking=true;$('save-download').disabled=true;saveMessage('Preparing a save copy…');
  try{const response=await fetch('/save-copy');if(!response.ok){let body=null;try{body=await response.json();}catch{}throw Error(body?.error||'The host could not prepare a save copy.');}
@@ -61,7 +72,7 @@ $('save-download').onclick=async()=>{
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-download').disabled=false;}
 };
 $('save-restore-file').onchange=e=>{
- const file=e.target.files[0];saveCopyFile=null;$('save-restore').hidden=true;
+ const file=e.target.files[0];saveCopyFile=null;$('save-restore').hidden=true;$('save-backup-select').value='';$('save-backup-restore').hidden=true;
  if(!file){saveMessage('');return;}
  if(!file.size){saveMessage('The chosen save copy is empty.');e.target.value='';return;}
  if(file.size>134217728){saveMessage('Save copy must be at most 128 MiB.');e.target.value='';return;}
@@ -74,12 +85,30 @@ $('save-restore').onclick=async()=>{
   if(!response.ok)throw Error(body?.error||'The host could not restore that save copy.');
   saveCopyFile=null;$('save-restore').hidden=true;$('save-restore-file').value='';showLauncher();
   saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${file.name||'the chosen file'}. The previous database is kept as ${body.safety_copy||'a dated copy in backups'}.`);
+  loadSaveStatus();
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-restore').disabled=false;}
+};
+$('save-backup-select').onchange=e=>{
+ const name=e.target.value;saveCopyFile=null;$('save-restore').hidden=true;$('save-restore-file').value='';$('save-backup-restore').hidden=!name;
+ if(!name){saveMessage('');return;}
+ const entry=saveStatus.backups.find(b=>b.name===name);
+ saveMessage(`Selected dated backup “${name}”${entry?` (${entry.worlds} saved world${entry.worlds===1?'':'s'})`:''}. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds is kept in the backups folder first.`);
+};
+$('save-backup-restore').onclick=async()=>{
+ const name=$('save-backup-select').value;if(!name||saveCopyWorking)return;
+ saveCopyWorking=true;$('save-backup-restore').disabled=true;saveMessage('Restoring the dated backup…');
+ try{const response=await fetch('/save-restore-backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});let body=null;try{body=await response.json();}catch{}
+  if(!response.ok)throw Error(body?.error||'The host could not restore that dated backup.');
+  showLauncher();$('save-backup-select').value='';$('save-backup-restore').hidden=true;
+  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${name}. The previous database is kept as ${body.safety_copy||'a dated copy in backups'}.`);
+  loadSaveStatus();
+ }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-backup-restore').disabled=false;}
 };
 $('name').value=rememberedName();
 pendingInvite=typeof RoseJoinQr!=='undefined'&&typeof location!=='undefined'?RoseJoinQr.codeFromPath(location.pathname):'';
 if(pendingInvite){openEntry('saved');$('code').value=pendingInvite;$('entry-note').hidden=false;$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · ${recordedSeat(pendingInvite)?'RESUMING RECORDED SEAT':$('name').value.trim()?'JOINING…':'ENTER YOUR NAME TO JOIN'}`;}
 fetch('/health').then(r=>r.ok?r.json():null).then(h=>{if(h&&Array.isArray(h.addresses))hostAddresses=h.addresses.slice(0,3);renderInvite();}).catch(()=>{});
+loadSaveStatus();
 let crt=RoseUI.read('localStorage','rose-crt')!=='off';
 const displayProfile=$('display-profile'),savedDisplay=RoseUI.read('localStorage','rose-display-profile');
 displayProfile.value=['soft','sharp'].includes(savedDisplay)?savedDisplay:'soft';

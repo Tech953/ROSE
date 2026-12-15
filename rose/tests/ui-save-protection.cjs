@@ -7,11 +7,35 @@ module.exports=async({ids,base})=>{
  // The save protection panel sits on the launcher, hidden while the creation form is open.
  assert.equal(ids.launcher.hidden,false,'The launcher panel is visible');
  assert.equal(ids['save-protection'].hidden,false,'Save protection is part of the launcher');
+ assert.equal(ids['save-recovery'].hidden,true,'Recovery mode stays hidden for a good database');
+ assert.equal(ids['launcher-grid'].hidden,false,'The project cards show for a good database');
+ assert.equal(ids['save-recovery-reason'].textContent,'');
  assert.equal(ids['save-download'].tagName,'BUTTON');
+ assert.equal(ids['save-download'].hidden,false);
  assert.equal(ids['save-restore'].tagName,'BUTTON');
  assert.equal(ids['save-restore'].hidden,true,'Restore waits for a chosen file');
+ assert.equal(ids['save-backup-select'].tagName,'SELECT');
+ assert.equal(ids['save-backup-restore'].tagName,'BUTTON');
+ assert.equal(ids['save-backup-restore'].hidden,true,'Dated backup restore waits for a choice');
  assert.equal(ids['save-message'].textContent,'');
  assert.equal(ids['save-restore-file'].tagName,'INPUT');
+
+ // The host lists its dated startup copy, and the launcher restores it after a second click.
+ await waitFor(()=>ids['save-backup-select'].children.length>1&&!ids['save-backups'].hidden,()=>'Dated backups listed: '+ids['save-backup-select'].children.length);
+ const backupNames=ids['save-backup-select'].children.slice(1).map(option=>option.value);
+ assert.ok(backupNames.some(name=>/^worlds-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$/.test(name)),'A dated backup name is offered: '+backupNames.join(', '));
+ const backupName=backupNames[0],escaped=backupName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ assert.match(ids['save-backup-select'].children[1].textContent,/saved worlds?/);
+ ids['save-backup-select'].value=backupName;
+ await ids['save-backup-select'].onchange({target:{value:backupName}});
+ assert.equal(ids['save-backup-restore'].hidden,false);
+ assert.equal(ids['save-restore'].hidden,true);
+ assert.match(ids['save-message'].textContent,new RegExp('Selected dated backup “'+escaped+'”'));
+ await ids['save-backup-restore'].click();
+ await waitFor(()=>new RegExp('^Restored \\d+ saved worlds? from '+escaped+'\\. The previous database is kept as worlds-before-restore-.*\\.sqlite3\\.$').test(ids['save-message'].textContent),()=>'Dated backup restore message: '+ids['save-message'].textContent);
+ assert.equal(ids['save-backup-restore'].hidden,true);
+ assert.equal(ids['save-backup-restore'].disabled,false);
+ assert.equal(ids['save-backup-select'].value,'');
 
  const copyResponse=await fetch(base+'/save-copy');
  assert.equal(copyResponse.status,200,'The host serves a save copy');
@@ -54,5 +78,5 @@ module.exports=async({ids,base})=>{
  assert.equal(ids['save-restore'].hidden,true);
  assert.equal(ids['save-restore'].disabled,false);
  assert.equal(ids['save-restore-file'].value,'');
- console.log('PASS: launcher save protection — dated copy download, empty and oversized file checks, refused damaged copy with a clear error, and restore with the safety copy named.');
+ console.log('PASS: launcher save protection — dated startup backup restore, dated copy download, empty and oversized file checks, refused damaged copy with a clear error, and restore with the safety copy named.');
 };

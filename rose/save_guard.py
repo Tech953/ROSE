@@ -1,13 +1,16 @@
-"""Rose save protection: dated SQLite copies, damage checks and save-copy restore.
+"""Rose save protection: dated SQLite copies, damage checks, recovery and restore.
 
 The saved-worlds database is the one part of Rose that play cannot rebuild.
-The host copies it on every start, checks it before serving, and the launcher
-can download the current database or restore a downloaded copy. Every action
-stays on the host computer: the database holds every seat token.
+The host copies it on every start, checks it before serving, and starts in
+recovery mode when it is damaged. The launcher lists checked dated backups,
+downloads the current database, and restores a dated backup or a downloaded
+copy. Every action stays on the host computer: the database holds every seat
+token.
 """
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import sqlite3
@@ -20,6 +23,9 @@ BACKUP_FOLDER = 'backups'
 CREATE_TABLE = 'CREATE TABLE IF NOT EXISTS worlds (code TEXT PRIMARY KEY, state TEXT NOT NULL)'
 MAX_UPLOAD = 128 * 1024 * 1024
 SAME_COMPUTER = 'Save copies can only be downloaded or restored from the host computer. Open Rose on the host and try again.'
+RECOVERY_NOTICE = 'Rose is in recovery mode because its saved-worlds database is damaged. Open the launcher on the host computer and restore a dated backup or a save copy first.'
+BACKUP_FILE = re.compile(r'^worlds-(?:before-restore-)?\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.sqlite3$')
+BACKUP_STAMP = re.compile(r'^worlds-(?:before-restore-)?(\d{4}-\d{2}-\d{2}-\d{6})(?:-(\d+))?\.sqlite3$')
 
 
 class SaveError(ValueError):
@@ -60,9 +66,38 @@ def download_name(moment=None):
 
 def startup_message(database_path, reason):
     return (f'Rose cannot use its saved-worlds database at {database_path}: {reason}\n'
-            'The host did not start and the file was not changed. Keep this file. '
-            f'Restore the newest dated copy in {backup_folder(database_path)} '
-            'or a save copy you downloaded in the launcher, then start Rose again.')
+            'The host started in recovery mode and the file was not changed. Keep this file. '
+            f'Open the Rose launcher on this computer to restore a dated backup from {backup_folder(database_path)} '
+            'or a save copy you downloaded.')
+
+def backup_path(database_path, name):
+    """Resolve one dated backup name inside the backups folder, or raise SaveError."""
+    if not isinstance(name, str) or not BACKUP_FILE.match(name):
+        raise SaveError('That is not a dated Rose backup name.')
+    path = backup_folder(database_path) / name
+    if not path.is_file():
+        raise SaveError('That dated backup is not in the backups folder.')
+    return path
+
+def list_backups(database_path):
+    """Return checked dated backups, newest first, without changing any file."""
+    folder = backup_folder(database_path)
+    try:
+        names = [path.name for path in folder.iterdir() if path.is_file() and BACKUP_FILE.match(path.name)]
+    except OSError:
+        return []
+    rows = []
+    for name in names:
+        try:
+            worlds = inspect_file(folder / name, require_table=True)
+        except (SaveError, OSError):
+            continue
+        stamp = BACKUP_STAMP.match(name)
+        key = (stamp.group(1), int(stamp.group(2) or 1)) if stamp else ('', 0)
+        kind = 'before-restore' if name.startswith(BEFORE_RESTORE + '-') else 'startup'
+        rows.append((key, name, worlds, kind))
+    rows.sort(reverse=True)
+    return [dict(name=name, worlds=worlds, kind=kind) for _, name, worlds, kind in rows]
 
 
 def inspect_connection(connection, require_table=False):

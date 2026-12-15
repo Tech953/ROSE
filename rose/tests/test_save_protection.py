@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -68,6 +70,7 @@ class SaveGuardStorageTests(unittest.TestCase):
             server.DB.close()
         except (AttributeError, sqlite3.Error):
             pass
+        server.RECOVERY = None
 
     def create_world(self, seed='save-guard'):
         with server.LOCK:
@@ -119,6 +122,149 @@ class SaveGuardStorageTests(unittest.TestCase):
     def test_memory_database_skips_the_startup_copy(self):
         self.assertIsNone(server.start_database(':memory:'))
 
+    def test_start_database_or_recover_opens_damaged_database_in_recovery_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            damaged = b'damaged bytes' * 100
+            db.write_bytes(damaged)
+            copy, message = server.start_database_or_recover(str(db))
+            self.assertIsNone(copy)
+            self.assertIsNotNone(message)
+            self.assertIn('recovery mode', message)
+            self.assertIn('backups', message)
+            self.assertIsNone(server.DB)
+            self.assertEqual(server.DB_PATH, str(db))
+            self.assertEqual(server.RECOVERY, message)
+            self.assertEqual(db.read_bytes(), damaged)
+
+    def test_start_database_or_recover_creates_a_missing_database_normally(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            copy, message = server.start_database_or_recover(str(db))
+            self.assertIsNone(message)
+            self.assertIsNone(server.RECOVERY)
+            self.assertIsInstance(copy, Path)
+            self.assertTrue(copy.is_file())
+            self.assertTrue(db.is_file())
+            self.assertEqual(save_guard.inspect_file(db), 0)
+            self.assertEqual(save_guard.inspect_file(copy), 0)
+            server.DB.close()
+
+    def test_start_database_or_recover_refuses_existing_empty_tableless_or_bad_database(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            no_table = root / 'no-table.sqlite3'
+            bad_row = root / 'bad-row.sqlite3'
+            make_db(no_table, [], table=False)
+            make_db(bad_row, [('BADCODE1', '{broken')])
+            big = root / 'big.sqlite3'
+            make_db(big, [(f'COD{i:05d}', saved_world(f'COD{i:05d}', notes='x' * 1800)) for i in range(100)])
+            corrupt = bytearray(big.read_bytes())
+            corrupt[4096:4296] = b'\xff' * 200
+            cases = [
+                (b'', 'no Rose saved-worlds table'),
+                (no_table.read_bytes(), 'no Rose saved-worlds table'),
+                (bad_row.read_bytes(), 'not valid JSON'),
+                (bytes(corrupt), 'damaged'),
+            ]
+            for content, expected in cases:
+                with self.subTest(expected=expected):
+                    try:
+                        server.DB.close()
+                    except (AttributeError, sqlite3.Error):
+                        pass
+                    server.DB = None
+                    db.write_bytes(content)
+                    copy, message = server.start_database_or_recover(str(db))
+                    self.assertIsNone(copy)
+                    self.assertIn('recovery mode', message)
+                    self.assertIn(expected, message)
+                    self.assertIn('backups', message)
+                    self.assertEqual(db.read_bytes(), content)
+                    self.assertIsNone(server.DB)
+                    self.assertEqual(server.RECOVERY, message)
+
+    def test_recovery_restore_safety_copy_failure_leaves_damaged_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            damaged = b'damaged bytes' * 50
+            db.write_bytes(damaged)
+            good = root / 'good.sqlite3'
+            make_db(good, [('ONE23456', saved_world('ONE23456'))])
+            server.enter_recovery(str(db), 'damaged')
+            with mock.patch.object(save_guard, 'copy_file', side_effect=OSError('disk full')):
+                with self.assertRaises(RuntimeError) as raised:
+                    server.recover_database(good.read_bytes())
+            self.assertIn('could not be kept as a safety copy', str(raised.exception))
+            self.assertEqual(db.read_bytes(), damaged)
+            self.assertIsNotNone(server.RECOVERY)
+            self.assertIsNone(server.DB)
+            self.assertEqual(list(root.glob('.rose-*')), [])
+            self.assertEqual(list((root / 'backups').glob('worlds-before-restore-*')), [])
+
+    def test_recovery_rollback_restores_damaged_bytes_and_sidecars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            damaged = b'damaged bytes' * 50
+            db.write_bytes(damaged)
+            journal = Path(str(db) + '-journal')
+            journal.write_bytes(b'journal bytes')
+            good = root / 'good.sqlite3'
+            make_db(good, [('ONE23456', saved_world('ONE23456'))])
+            server.enter_recovery(str(db), 'damaged')
+            with mock.patch.object(server, 'init_db', side_effect=save_guard.SaveError('simulated open failure')):
+                with self.assertRaises(save_guard.SaveError) as raised:
+                    server.recover_database(good.read_bytes())
+            self.assertIn('simulated open failure', str(raised.exception))
+            self.assertEqual(db.read_bytes(), damaged)
+            self.assertEqual(journal.read_bytes(), b'journal bytes')
+            self.assertIsNotNone(server.RECOVERY)
+            self.assertIsNone(server.DB)
+            safety = list((root / 'backups').glob('worlds-before-restore-*.sqlite3'))
+            self.assertEqual(len(safety), 1)
+            self.assertEqual(safety[0].read_bytes(), damaged)
+            self.assertEqual(list(root.glob('.rose-*')), [])
+
+    def test_list_backups_returns_checked_copies_newest_first_and_refuses_bad_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            make_db(db, [])
+            backups = root / 'backups'
+            backups.mkdir()
+            one = root / 'one.sqlite3'
+            two = root / 'two.sqlite3'
+            make_db(one, [('ONE23456', saved_world('ONE23456'))])
+            make_db(two, [('TWO23456', saved_world('TWO23456')), ('TWO23457', saved_world('TWO23457'))])
+            files = {
+                'worlds-2026-12-15-090000.sqlite3': one.read_bytes(),
+                'worlds-2026-12-15-100000.sqlite3': one.read_bytes(),
+                'worlds-2026-12-15-100000-2.sqlite3': two.read_bytes(),
+                'worlds-before-restore-2026-12-15-110000.sqlite3': one.read_bytes(),
+                'worlds-2026-12-15-120000.sqlite3': b'broken backup bytes',
+                'notes.sqlite3': one.read_bytes(),
+                'worlds-2026-12-15-130000.sqlite3.tmp': one.read_bytes(),
+            }
+            for name, data in files.items():
+                (backups / name).write_bytes(data)
+            entries = save_guard.list_backups(str(db))
+            self.assertEqual([entry['name'] for entry in entries], [
+                'worlds-before-restore-2026-12-15-110000.sqlite3',
+                'worlds-2026-12-15-100000-2.sqlite3',
+                'worlds-2026-12-15-100000.sqlite3',
+                'worlds-2026-12-15-090000.sqlite3',
+            ])
+            self.assertEqual([entry['worlds'] for entry in entries], [1, 2, 1, 1])
+            self.assertEqual([entry['kind'] for entry in entries], ['before-restore', 'startup', 'startup', 'startup'])
+            self.assertEqual(save_guard.backup_path(str(db), 'worlds-2026-12-15-100000.sqlite3').resolve(), (backups / 'worlds-2026-12-15-100000.sqlite3').resolve())
+            for name in ('../worlds.sqlite3', 'worlds-2026-12-15-100000.sqlite3/../x.sqlite3', '', None, 42,
+                         'worlds-2026-12-15-999999.sqlite3', 'worlds-2026-12-15-100000.sqlite3.tmp'):
+                with self.subTest(name=name), self.assertRaises(save_guard.SaveError):
+                    save_guard.backup_path(str(db), name)
+
     def test_file_copy_keeps_damaged_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / 'worlds.sqlite3'
@@ -138,7 +284,7 @@ class SaveGuardStorageTests(unittest.TestCase):
             message = str(raised.exception)
             self.assertIn(str(db), message)
             self.assertIn('not a SQLite database', message)
-            self.assertIn('did not start', message)
+            self.assertIn('recovery mode', message)
             self.assertIn('backups', message)
             self.assertEqual(db.read_bytes(), damaged)
 
@@ -170,7 +316,7 @@ class SaveGuardStorageTests(unittest.TestCase):
                 message = str(bad.exception)
                 self.assertIn(rows[0][0], message)
                 self.assertIn(expected, message)
-                self.assertIn('did not start', message)
+                self.assertIn('recovery mode', message)
                 self.assertEqual(db.read_bytes(), before)
             no_table = root / 'no-table.sqlite3'
             make_db(no_table, [], table=False)
@@ -179,22 +325,55 @@ class SaveGuardStorageTests(unittest.TestCase):
             self.assertIn('no Rose saved-worlds table', str(missing.exception))
             self.assertEqual(save_guard.inspect_file(big), 100)
 
-    def test_cli_refuses_damaged_database_with_clear_exit_message(self):
+    def test_cli_starts_recovery_mode_for_damaged_database(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / 'worlds.sqlite3'
             damaged = b'garbage bytes' * 100
             db.write_bytes(damaged)
-            result = subprocess.run(
-                [sys.executable, str(ROOT / 'server.py'), '--db', str(db), '--no-browser',
-                 '--port', str(free_port())],
-                capture_output=True, text=True, timeout=30,
-                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+            port = free_port()
+            env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
+            process = subprocess.Popen(
+                [sys.executable, str(ROOT / 'server.py'), '--db', str(db), '--host', '127.0.0.1',
+                 '--no-browser', '--port', str(port)],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
             )
-            output = result.stdout + result.stderr
-            self.assertNotEqual(result.returncode, 0, output)
+            base = f'http://127.0.0.1:{port}'
+            try:
+                health = None
+                deadline = time.time() + 20
+                while time.time() < deadline and process.poll() is None:
+                    try:
+                        with OPENER.open(base + '/health', timeout=1) as response:
+                            health = json.load(response)
+                        break
+                    except (urllib.error.URLError, OSError):
+                        time.sleep(0.1)
+                self.assertIsNotNone(health, 'The host did not open its health route in recovery mode.')
+                self.assertTrue(health['recovery'])
+                with OPENER.open(base + '/save-status', timeout=5) as response:
+                    status = json.load(response)
+                self.assertTrue(status['recovery'])
+                self.assertEqual(status['backups'], [])
+                payload = json.dumps({'op': 'create', 'name': 'Host', 'build': 'Surveyor'}).encode()
+                request = urllib.request.Request(base + '/api', data=payload, method='POST',
+                                                 headers={'Content-Type': 'application/json'})
+                with self.assertRaises(urllib.error.HTTPError) as raised:
+                    OPENER.open(request, timeout=5)
+                self.assertEqual(raised.exception.code, 503)
+                self.assertIn('recovery mode', json.load(raised.exception)['error'])
+                raised.exception.close()
+                self.assertEqual(db.read_bytes(), damaged)
+            finally:
+                process.terminate()
+                try:
+                    output = process.communicate(timeout=10)[0]
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    output = process.communicate(timeout=10)[0]
             self.assertIn('saved-worlds database', output)
-            self.assertIn('did not start', output)
+            self.assertIn('recovery mode', output)
             self.assertIn('backups', output)
+            self.assertIn(f'http://localhost:{port}', output)
             self.assertNotIn('Traceback', output)
             self.assertEqual(db.read_bytes(), damaged)
 
@@ -217,6 +396,7 @@ class SaveGuardHTTPTests(unittest.TestCase):
         cls.http.server_close()
         cls.thread.join()
         server.DB.close()
+        server.RECOVERY = None
         cls.tmp.cleanup()
 
     def setUp(self):
@@ -417,6 +597,88 @@ class SaveGuardHTTPTests(unittest.TestCase):
         self.assertEqual(save_guard.inspect_file(self.db), 1)
         self.assertFalse((self.dir / 'backups').exists())
 
+    def test_save_status_lists_dated_backups_and_restores_one(self):
+        created = self.create('Host', 'backup-restore')
+        original = self.state(created)
+        good, _ = self.download()
+        backups = self.dir / 'backups'
+        backups.mkdir(exist_ok=True)
+        names = [
+            'worlds-2026-12-15-100000.sqlite3',
+            'worlds-2026-12-15-100000-2.sqlite3',
+            'worlds-before-restore-2026-12-15-101011.sqlite3',
+        ]
+        for name in names:
+            (backups / name).write_bytes(good)
+        (backups / 'worlds-2026-12-15-120000.sqlite3').write_bytes(b'broken backup')
+        (backups / 'worlds-2026-12-15-120000.sqlite3.tmp').write_bytes(good)
+        with self.send('GET', self.base + '/save-status') as response:
+            status = json.load(response)
+        self.assertFalse(status['recovery'])
+        self.assertEqual(status['error'], '')
+        self.assertEqual([entry['name'] for entry in status['backups']], [
+            'worlds-before-restore-2026-12-15-101011.sqlite3',
+            'worlds-2026-12-15-100000-2.sqlite3',
+            'worlds-2026-12-15-100000.sqlite3',
+        ])
+        self.assertEqual([entry['worlds'] for entry in status['backups']], [1, 1, 1])
+        self.assertEqual([entry['kind'] for entry in status['backups']], ['before-restore', 'startup', 'startup'])
+        extra = self.create('Other', 'second-world')
+        self.assertEqual(save_guard.inspect_file(self.db), 2)
+        with self.send('POST', self.base + '/save-restore-backup',
+                       json.dumps({'name': names[0]}).encode(),
+                       {'Content-Type': 'application/json'}) as response:
+            self.assertEqual(response.status, 200)
+            result = json.load(response)
+        self.assertEqual(result['restored'], True)
+        self.assertEqual(result['worlds'], 1)
+        self.assertEqual(result['source'], names[0])
+        self.assertRegex(result['safety_copy'], r'^worlds-before-restore-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$')
+        self.assertTrue((backups / result['safety_copy']).is_file())
+        self.assertEqual(save_guard.inspect_file(self.db), 1)
+        restored = self.state(created)
+        self.assertEqual(restored['revision'], original['revision'])
+        with self.assertRaises(ValueError):
+            with server.LOCK:
+                server.fetch(extra['code'])
+        request = urllib.request.Request(self.base + '/api', data=json.dumps({**created, 'op': 'state'}).encode(),
+                                         headers={'Content-Type': 'application/json'}, method='POST')
+        with OPENER.open(request, timeout=5) as response:
+            self.assertEqual(json.load(response)['revision'], original['revision'])
+
+    def test_dated_backup_restore_refuses_bad_names_and_requests(self):
+        created = self.create()
+        before = self.state(created)
+        backups = self.dir / 'backups'
+        backups.mkdir(exist_ok=True)
+        good, _ = self.download()
+        (backups / 'worlds-2026-12-15-100000.sqlite3').write_bytes(good)
+        make_db(backups / 'worlds-2026-12-15-110000.sqlite3', [('BADCODE1', '{broken')])
+        for name in ('../worlds.sqlite3', 'worlds-2026-12-15-100000.sqlite3/../x.sqlite3', '', None, 12,
+                     'worlds-2026-12-15-999999.sqlite3'):
+            code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                      json.dumps({'name': name}).encode(),
+                                      {'Content-Type': 'application/json'})
+            self.assertEqual(code, 400, body)
+            self.assertIn('cannot be restored', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                  json.dumps({'name': 'worlds-2026-12-15-110000.sqlite3'}).encode(),
+                                  {'Content-Type': 'application/json'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('BADCODE1', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore-backup', b'{"name":"x"}',
+                                  {'Content-Type': 'application/json', 'Origin': 'http://other.example'})
+        self.assertEqual(code, 400)
+        self.assertIn('Cross-origin actions are not accepted.', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                  json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                  {'Content-Type': 'text/plain'})
+        self.assertEqual(code, 400)
+        self.assertIn('Choose a dated backup', body['error'])
+        self.assertEqual(self.state(created)['revision'], before['revision'])
+        self.assertEqual(save_guard.inspect_file(self.db), 1)
+        self.assertEqual(list(backups.glob('worlds-before-restore-*')), [])
+
     def test_lan_address_cannot_download_or_restore_save_copy(self):
         addresses = lan_addresses()
         if not addresses:
@@ -436,12 +698,260 @@ class SaveGuardHTTPTests(unittest.TestCase):
             code, body = self.refused('GET', origin + '/save-copy')
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            code, body = self.refused('GET', origin + '/save-status')
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            code, body = self.refused('POST', origin + '/save-restore-backup',
+                                      json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                      {'Content-Type': 'application/json', 'Origin': origin})
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
             code, body = self.refused('POST', origin + '/save-restore', good,
                                       {'Content-Type': CONTENT_TYPE, 'Origin': origin})
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
             self.assertEqual(self.state(created)['revision'], before['revision'])
             self.assertEqual(save_guard.inspect_file(self.db), 1)
+            return
+        self.fail('No non-loopback address reached the host: ' + '; '.join(failures))
+
+
+class SaveGuardRecoveryHTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.db = str(cls.dir / 'worlds.sqlite3')
+        cls.damaged = b'not a SQLite database' * 100
+        cls.backups = cls.dir / 'backups'
+        cls.backups.mkdir()
+        source = cls.dir / 'source'
+        source.mkdir()
+        one = source / 'one.sqlite3'
+        two = source / 'two.sqlite3'
+        make_db(one, [('ONE23456', saved_world('ONE23456'))])
+        make_db(two, [('TWO23456', saved_world('TWO23456')), ('TWO23457', saved_world('TWO23457'))])
+        cls.valid_files = {
+            'worlds-2026-12-15-100000.sqlite3': one.read_bytes(),
+            'worlds-2026-12-15-110000.sqlite3': two.read_bytes(),
+            'worlds-2026-12-15-120000.sqlite3': b'broken backup bytes',
+        }
+        cls.good = one.read_bytes()
+        Path(cls.db).write_bytes(cls.damaged)
+        try:
+            server.init_db(cls.db)
+        except save_guard.SaveError as exc:
+            cls.reason = str(exc)
+        server.enter_recovery(cls.db, cls.reason)
+        cls.http = server.ThreadingHTTPServer(('', 0), server.Handler)
+        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base = f'http://127.0.0.1:{cls.http.server_port}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.thread.join()
+        try:
+            server.DB.close()
+        except (AttributeError, sqlite3.Error):
+            pass
+        server.DB = None
+        server.DB_PATH = None
+        server.RECOVERY = None
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        try:
+            server.DB.close()
+        except (AttributeError, sqlite3.Error):
+            pass
+        server.DB = None
+        for path in self.backups.iterdir():
+            if path.is_file():
+                path.unlink()
+        for name, data in self.valid_files.items():
+            (self.backups / name).write_bytes(data)
+        for path in self.dir.glob('.rose-*'):
+            path.unlink()
+        Path(self.db).write_bytes(self.damaged)
+        for suffix in ('-journal', '-wal', '-shm'):
+            Path(self.db + suffix).unlink(missing_ok=True)
+        server.enter_recovery(self.db, self.reason)
+        server.ACTIVE.clear()
+
+    def tearDown(self):
+        server.ACTIVE.clear()
+
+    def send(self, method, url, data=None, headers=None, timeout=10):
+        request = urllib.request.Request(url, data=data, method=method, headers=dict(headers or {}))
+        return OPENER.open(request, timeout=timeout)
+
+    def refused(self, method, url, data=None, headers=None, timeout=10):
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            self.send(method, url, data, headers, timeout)
+        exc = raised.exception
+        try:
+            return exc.code, json.loads(exc.read())
+        finally:
+            exc.close()
+
+    def test_empty_or_tableless_database_enters_recovery_mode_at_startup(self):
+        root = self.dir / 'startup'
+        root.mkdir(exist_ok=True)
+        no_table = root / 'no-table.sqlite3'
+        bad_row = root / 'bad-row.sqlite3'
+        make_db(no_table, [], table=False)
+        make_db(bad_row, [('BADCODE1', '{broken')])
+        for content, expected in (
+            (b'', 'no Rose saved-worlds table'),
+            (no_table.read_bytes(), 'no Rose saved-worlds table'),
+            (bad_row.read_bytes(), 'not valid JSON'),
+        ):
+            with self.subTest(expected=expected):
+                try:
+                    server.DB.close()
+                except (AttributeError, sqlite3.Error):
+                    pass
+                server.DB = None
+                Path(self.db).write_bytes(content)
+                copy, message = server.start_database_or_recover(self.db)
+                self.assertIsNone(copy)
+                self.assertIn('recovery mode', message)
+                self.assertIn(expected, message)
+                self.assertEqual(Path(self.db).read_bytes(), content)
+                with self.send('GET', self.base + '/save-status') as response:
+                    status = json.load(response)
+                self.assertTrue(status['recovery'])
+                self.assertIn(expected, status['error'])
+                self.assertEqual([entry['name'] for entry in status['backups']], [
+                    'worlds-2026-12-15-110000.sqlite3',
+                    'worlds-2026-12-15-100000.sqlite3',
+                ])
+
+    def test_recovery_mode_serves_launcher_status_and_refuses_game_routes(self):
+        with self.send('GET', self.base + '/health') as response:
+            health = json.load(response)
+        self.assertTrue(health['recovery'])
+        with self.send('GET', self.base + '/') as response:
+            page = response.read().decode('utf-8')
+        self.assertIn('id="save-recovery"', page)
+        self.assertIn('id="save-backup-select"', page)
+        with self.send('GET', self.base + '/save-status') as response:
+            status = json.load(response)
+        self.assertTrue(status['recovery'])
+        self.assertIn('not a SQLite database', status['error'])
+        self.assertIn('recovery mode', status['error'])
+        self.assertIn('backups', status['error'])
+        self.assertEqual([entry['name'] for entry in status['backups']], [
+            'worlds-2026-12-15-110000.sqlite3',
+            'worlds-2026-12-15-100000.sqlite3',
+        ])
+        self.assertEqual([entry['worlds'] for entry in status['backups']], [2, 1])
+        payload = json.dumps({'op': 'create', 'name': 'Host', 'build': 'Surveyor'}).encode()
+        code, body = self.refused('POST', self.base + '/api', payload, {'Content-Type': 'application/json'})
+        self.assertEqual(code, 503, body)
+        self.assertIn('recovery mode', body['error'])
+        code, body = self.refused('GET', self.base + '/save-copy')
+        self.assertEqual(code, 503, body)
+        self.assertIn('recovery mode', body['error'])
+        self.assertEqual(Path(self.db).read_bytes(), self.damaged)
+        self.assertEqual(list(self.dir.glob('.rose-*')), [])
+
+    def test_dated_backup_restore_recovers_host_and_keeps_damaged_file(self):
+        name = 'worlds-2026-12-15-110000.sqlite3'
+        with self.send('POST', self.base + '/save-restore-backup',
+                       json.dumps({'name': name}).encode(),
+                       {'Content-Type': 'application/json'}) as response:
+            self.assertEqual(response.status, 200)
+            result = json.load(response)
+        self.assertEqual(result['restored'], True)
+        self.assertEqual(result['worlds'], 2)
+        self.assertEqual(result['source'], name)
+        self.assertRegex(result['safety_copy'], r'^worlds-before-restore-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$')
+        safety = self.backups / result['safety_copy']
+        self.assertEqual(safety.read_bytes(), self.damaged)
+        self.assertIsNone(server.RECOVERY)
+        self.assertEqual(save_guard.inspect_file(self.db), 2)
+        with self.send('GET', self.base + '/health') as response:
+            self.assertFalse(json.load(response)['recovery'])
+        with self.send('GET', self.base + '/save-status') as response:
+            status = json.load(response)
+        self.assertFalse(status['recovery'])
+        self.assertTrue(safety.is_file())
+        self.assertGreaterEqual(len(status['backups']), 2)
+        self.assertTrue(all(entry['name'] != result['safety_copy'] for entry in status['backups']))
+        with server.LOCK:
+            created = server.request(dict(op='create', name='Host', build='Surveyor', seed='recovered', layout='legacy'))
+        self.assertRegex(created['code'], r'^[A-Z2-9]{8}$')
+        self.assertEqual(save_guard.inspect_file(self.db), 3)
+
+    def test_uploaded_save_copy_recovers_host(self):
+        with self.send('POST', self.base + '/save-restore', self.good, {'Content-Type': CONTENT_TYPE}) as response:
+            self.assertEqual(response.status, 200)
+            result = json.load(response)
+        self.assertEqual(result['restored'], True)
+        self.assertEqual(result['worlds'], 1)
+        self.assertRegex(result['safety_copy'], r'^worlds-before-restore-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$')
+        self.assertEqual((self.backups / result['safety_copy']).read_bytes(), self.damaged)
+        self.assertIsNone(server.RECOVERY)
+        self.assertEqual(save_guard.inspect_file(self.db), 1)
+        with self.send('GET', self.base + '/health') as response:
+            self.assertFalse(json.load(response)['recovery'])
+
+    def test_bad_copy_and_bad_backup_requests_leave_damaged_file(self):
+        code, body = self.refused('POST', self.base + '/save-restore', b'not sqlite', {'Content-Type': CONTENT_TYPE})
+        self.assertEqual(code, 400, body)
+        self.assertIn('cannot be restored', body['error'])
+        for name in ('../worlds.sqlite3', 'worlds-2026-12-15-100000.sqlite3/../x.sqlite3', '', None, 12,
+                     'worlds-2026-12-15-120000.sqlite3', 'worlds-2026-12-15-999999.sqlite3'):
+            code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                      json.dumps({'name': name}).encode(),
+                                      {'Content-Type': 'application/json'})
+            self.assertEqual(code, 400, body)
+            self.assertIn('cannot be restored', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                  json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                  {'Content-Type': 'text/plain'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('Choose a dated backup', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                  json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                  {'Content-Type': 'application/json', 'Origin': 'http://other.example'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('Cross-origin actions are not accepted.', body['error'])
+        code, body = self.refused('POST', self.base + '/save-restore', self.good,
+                                  {'Content-Type': CONTENT_TYPE, 'Origin': 'http://other.example'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('Cross-origin actions are not accepted.', body['error'])
+        self.assertEqual(list(self.backups.glob('worlds-before-restore-*')), [])
+        self.assertEqual(Path(self.db).read_bytes(), self.damaged)
+        self.assertIsNotNone(server.RECOVERY)
+
+    def test_lan_cannot_list_or_restore_dated_backups_in_recovery(self):
+        addresses = lan_addresses()
+        if not addresses:
+            self.skipTest('This machine has no non-loopback IPv4 address.')
+        failures = []
+        for address in addresses:
+            origin = f'http://{address}:{self.http.server_port}'
+            try:
+                with OPENER.open(origin + '/health', timeout=5) as response:
+                    self.assertEqual(json.load(response)['game'], 'Rose')
+            except (urllib.error.URLError, OSError) as exc:
+                failures.append(f'{address}: host unreachable: {exc}')
+                continue
+            code, body = self.refused('GET', origin + '/save-status')
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            code, body = self.refused('POST', origin + '/save-restore-backup',
+                                      json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                      {'Content-Type': 'application/json', 'Origin': origin})
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            self.assertEqual(Path(self.db).read_bytes(), self.damaged)
+            self.assertIsNotNone(server.RECOVERY)
             return
         self.fail('No non-loopback address reached the host: ' + '; '.join(failures))
 
