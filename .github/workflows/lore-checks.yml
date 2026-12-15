@@ -103,8 +103,10 @@ jobs:
       # runs at both widths: it reloads with the tab seat kept so the page
       # resumes automatically, then drops the tab seat, reloads, resumes the
       # recorded seat, restarts the host on the same database and resumes
-      # again. Its displayed name stays for the required-check rule; do not
-      # rename it without updating protection.
+      # again. After each resume it checks that the launcher, game panel and
+      # world map have no horizontal overflow or edge overflow. Its displayed
+      # name stays for the required-check rule; do not rename it without
+      # updating protection.
       - name: Run the browser layout and keyboard checks
         working-directory: rose
         run: bun tests/ui-lore-edit-browser.cjs
@@ -169,7 +171,9 @@ jobs:
       # flow at 390 and 320 pixels, then creation, travel and field at 1440 and
       # 390 pixels with keyboard focus, and save/resume at 1440 and 390 pixels
       # after a plain reload, a reload without the tab seat and a host restart
-      # on the same database.
+      # on the same database. After each resume it also checks that the
+      # launcher, game panel and world map have no horizontal overflow or edge
+      # overflow.
       # It finds Chrome at the runner's standard Program Files path and starts
       # its own temporary host and profile.
       - name: Run the Chromium creation, travel, field and save/resume checks
