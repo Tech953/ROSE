@@ -55,6 +55,9 @@ async function main(){
   const read=()=>vm.runInContext('state',context),get=id=>document.getElementById(id),command=text=>{const b=all.find(b=>b.dataset.command===text);if(b)return b.click();ids.prompt.value=text;return ids['action-form'].requestSubmit();};
   for(let i=0;i<100&&!context.RoseCreator.ready;i++)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(context.RoseCreator.ready,'Character creator initialized');
   await require('./ui-launcher.cjs')({context,ids});
+  await ids['entry-back'].click();
+  await require('./ui-save-protection.cjs')({ids,base});
+  await ids['new-project'].click();
   await require('./ui-join.cjs')({context,ids,base,setupInterface});
   await require('./ui-projects.cjs')({context,ids,document,get,base,all});
   assert.equal(get('engine-fields').querySelectorAll('input').length,23,'The terrain, sight and facing variables are offered');

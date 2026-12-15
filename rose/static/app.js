@@ -49,6 +49,33 @@ function openEntry(mode){entryMode=mode;$('launcher').hidden=true;$('entry-form-
 $('new-project').onclick=()=>openEntry('new');$('saved-project').onclick=()=>openEntry('saved');$('entry-back').onclick=()=>showLauncher();
 $('saved-project-draft').onclick=()=>{$('project-load').click();openEntry('new');};$('saved-character-draft').onclick=()=>$('character-load').click();
 showLauncher();
+let saveCopyFile=null,saveCopyWorking=false;
+function saveMessage(text){$('save-message').textContent=text;}
+$('save-download').onclick=async()=>{
+ if(saveCopyWorking)return;saveCopyWorking=true;$('save-download').disabled=true;saveMessage('Preparing a save copy…');
+ try{const response=await fetch('/save-copy');if(!response.ok){let body=null;try{body=await response.json();}catch{}throw Error(body?.error||'The host could not prepare a save copy.');}
+  const blob=await response.blob(),disposition=response.headers.get('Content-Disposition')||'',match=disposition.match(/filename="([^"]+)"/),name=match?match[1]:'Rose-save-copy.sqlite3';
+  if(typeof URL.createObjectURL!=='function')throw Error('This browser cannot save the download. Open Rose in a current browser and try again.');
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  saveMessage(`Downloaded ${name}. Keep it somewhere other than this computer for a full backup.`);
+ }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-download').disabled=false;}
+};
+$('save-restore-file').onchange=e=>{
+ const file=e.target.files[0];saveCopyFile=null;$('save-restore').hidden=true;
+ if(!file){saveMessage('');return;}
+ if(!file.size){saveMessage('The chosen save copy is empty.');e.target.value='';return;}
+ if(file.size>134217728){saveMessage('Save copy must be at most 128 MiB.');e.target.value='';return;}
+ saveCopyFile=file;$('save-restore').hidden=false;
+ saveMessage(`Selected “${file.name||'save copy'}”. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds is kept in the backups folder first.`);
+};
+$('save-restore').onclick=async()=>{
+ const file=saveCopyFile;if(!file||saveCopyWorking)return;saveCopyWorking=true;$('save-restore').disabled=true;saveMessage('Restoring the save copy…');
+ try{const response=await fetch('/save-restore',{method:'POST',headers:{'Content-Type':'application/vnd.sqlite3'},body:file});let body=null;try{body=await response.json();}catch{}
+  if(!response.ok)throw Error(body?.error||'The host could not restore that save copy.');
+  saveCopyFile=null;$('save-restore').hidden=true;$('save-restore-file').value='';showLauncher();
+  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${file.name||'the chosen file'}. The previous database is kept as ${body.safety_copy||'a dated copy in backups'}.`);
+ }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-restore').disabled=false;}
+};
 $('name').value=rememberedName();
 pendingInvite=typeof RoseJoinQr!=='undefined'&&typeof location!=='undefined'?RoseJoinQr.codeFromPath(location.pathname):'';
 if(pendingInvite){openEntry('saved');$('code').value=pendingInvite;$('entry-note').hidden=false;$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · ${recordedSeat(pendingInvite)?'RESUMING RECORDED SEAT':$('name').value.trim()?'JOINING…':'ENTER YOUR NAME TO JOIN'}`;}

@@ -7,7 +7,9 @@
  seat, reloads, resumes the recorded seat, restarts the host on the same
  database and resumes again. After each resume the flow checks that the
  launcher, the game panel and the world map have no horizontal scroll and no
- edge overflow.
+ edge overflow. It also checks the dated startup copies in the backups folder,
+ the launcher save protection panel, the host save copy download, and a restore
+ through the launcher file picker.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -284,7 +286,7 @@ async function main() {
       }
     });
     cdp.on('Network.responseReceived', params => statuses.set(params.requestId, params.response.status));
-    for (const domain of ['Page', 'Runtime', 'Network', 'Log']) await cdp.send(domain + '.enable');
+    for (const domain of ['Page', 'Runtime', 'Network', 'Log', 'DOM']) await cdp.send(domain + '.enable');
 
     const evaluate = async expression => {
       const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -732,6 +734,7 @@ async function main() {
     const runSaveResume = async width => {
       const label = `${width} save/resume`;
       const height = width > 760 ? 900 : 844;
+      const backupDir = path.join(temp, 'backups');
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       const checkLayout = async state => {
         const layout = await mainMeasure();
@@ -775,6 +778,32 @@ async function main() {
       await loaded;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after reload`, 20000);
       await checkLayout('launcher after reload');
+      const savePanel = await evaluate(`(() => {
+        const panel = document.getElementById('save-protection'), button = document.getElementById('save-download'), input = document.getElementById('save-restore-file'), confirm = document.getElementById('save-restore');
+        const rect = panel.getBoundingClientRect();
+        return { visible: !panel.hidden && !document.getElementById('launcher').hidden && panel.offsetParent !== null && button.offsetParent !== null && input.offsetParent !== null && confirm.hidden, download: button.textContent, file: input.type, left: Math.round(rect.left), right: Math.round(rect.right), width: innerWidth };
+      })()`);
+      check(`${label}: the launcher offers save copy download and restore`, savePanel.visible && savePanel.download === 'DOWNLOAD SAVE COPY →' && savePanel.file === 'file' && savePanel.left >= 0 && savePanel.right <= savePanel.width, savePanel);
+      const saveCopy = await evaluate(`fetch('/save-copy').then(async response => { const bytes = new Uint8Array(await response.arrayBuffer()); let binary = ''; for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768)); return { status: response.status, type: response.headers.get('Content-Type'), disposition: response.headers.get('Content-Disposition'), head: String.fromCharCode(...bytes.slice(0, 15)), size: bytes.length, base64: btoa(binary) }; })`);
+      check(`${label}: the host serves a dated SQLite save copy`, saveCopy.status === 200 && saveCopy.type === 'application/vnd.sqlite3' && /^attachment; filename="Rose-save-copy-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3"$/.test(saveCopy.disposition) && saveCopy.head === 'SQLite format 3' && saveCopy.size > 0 && saveCopy.base64.length > 0, { ...saveCopy, base64: 'omitted' });
+      const copyFile = path.join(temp, 'Rose-save-copy-browser.sqlite3');
+      fs.writeFileSync(copyFile, Buffer.from(saveCopy.base64, 'base64'));
+      const doc = await cdp.send('DOM.getDocument', { depth: 0 });
+      const { nodeId: restoreInput } = await cdp.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#save-restore-file' });
+      await cdp.send('DOM.setFileInputFiles', { nodeId: restoreInput, files: [copyFile] });
+      await waitUntil(`!document.getElementById('save-restore').hidden && /^Selected “Rose-save-copy-browser\\.sqlite3”\\./.test(document.getElementById('save-message').textContent)`, `${label} save copy chosen`, 10000);
+      const chosenCopy = await evaluate(`({ message: document.getElementById('save-message').textContent, confirm: document.getElementById('save-restore').textContent, hidden: document.getElementById('save-restore').hidden })`);
+      check(`${label}: the launcher asks before replacing worlds`, !chosenCopy.hidden && chosenCopy.confirm === 'REPLACE ALL WORLDS →' && /Press REPLACE ALL WORLDS to restore it/.test(chosenCopy.message), chosenCopy);
+      await evaluate(`document.getElementById('save-restore').click(); true`);
+      await waitUntil(`/^Restored \\d+ saved worlds? from Rose-save-copy-browser\\.sqlite3\\. The previous database is kept as worlds-before-restore-/.test(document.getElementById('save-message').textContent)`, `${label} save copy restored`, 30000);
+      const restoredCopy = await evaluate(`({ message: document.getElementById('save-message').textContent, confirmHidden: document.getElementById('save-restore').hidden, inputValue: document.getElementById('save-restore-file').value, panelVisible: document.getElementById('save-protection').offsetParent !== null })`);
+      const safetyMatch = restoredCopy.message.match(/kept as (worlds-before-restore-[\w-]+\.sqlite3)\.$/);
+      const safetyPath = safetyMatch ? path.join(backupDir, safetyMatch[1]) : '';
+      const safetyHeader = safetyPath && fs.existsSync(safetyPath) ? fs.readFileSync(safetyPath).subarray(0, 15).toString('ascii') : '';
+      const restoredWorlds = Number((restoredCopy.message.match(/^Restored (\d+) saved worlds?/) || [])[1]);
+      check(`${label}: the launcher restores the chosen save copy`, restoredWorlds >= 1 && restoredCopy.confirmHidden && restoredCopy.inputValue === '' && restoredCopy.panelVisible, restoredCopy);
+      check(`${label}: the restore keeps a dated safety copy`, Boolean(safetyPath) && safetyHeader === 'SQLite format 3', { safetyPath, safetyHeader });
+      await checkLayout('launcher after restore');
       const reloaded = await launcherFacts();
       check(`${label}: a reload without the tab seat offers RESUME`, !reloaded.resumeHidden && reloaded.resumeText === 'RESUME SAVED SESSION →' && reloaded.session === null && reloaded.error === '', reloaded);
       check(`${label}: the launcher names the recorded seat and room`, reloaded.seat === `RECORDED SEAT · ROOM ${before.stored.code}` && reloaded.error === '', { seat: reloaded.seat, error: reloaded.error });
@@ -808,6 +837,9 @@ async function main() {
       await startHostWithRetry();
       const databaseAfter = fs.existsSync(database) ? fs.statSync(database).size : -1;
       check(`${label}: the world database survives the restart`, databaseAfter > 0, { size: databaseAfter });
+      const backupNames = fs.existsSync(backupDir) ? fs.readdirSync(backupDir).filter(name => /^worlds-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$/.test(name)).sort() : [];
+      const latestBackup = backupNames.length ? fs.readFileSync(path.join(backupDir, backupNames[backupNames.length - 1])) : Buffer.alloc(0);
+      check(`${label}: the host made a dated startup copy on each start`, backupNames.length >= 2 && latestBackup.length > 0 && latestBackup.subarray(0, 15).toString('ascii') === 'SQLite format 3', { backupNames, latestSize: latestBackup.length });
       const loadedAgain = cdp.waitFor('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: base + '/' });
       await loadedAgain;
@@ -992,7 +1024,7 @@ async function main() {
     check('no page console error or exception', exceptions.length === 0 && consoleMessages.every(entry => entry.type !== 'error') && relevantLogs.every(entry => entry.level !== 'error'), { consoleMessages, exceptions, relevantLogs });
     const failures = checks.filter(entry => !entry.ok);
     if (failures.length) throw new Error(`${failures.length} of ${checks.length} checks failed.`);
-    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px and 390px, with keyboard focus.`;
+    summary = `PASS: browser checks — ${checks.length} checks: lore edit/delete at 390px and 320px, main creation/travel/field at 1440px and 390px, save/resume after a plain reload, a reload without the tab seat and a host restart at 1440px and 390px, dated startup copies, the save copy download and restore on the launcher, with keyboard focus.`;
   } finally {
     await cleanup();
   }

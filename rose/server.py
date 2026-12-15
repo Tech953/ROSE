@@ -25,11 +25,13 @@ import tactical
 import navigation
 import visual_references
 import lore_pack
+import save_guard
 from narrator import Narrator
 
 ROOT=Path(__file__).resolve().parent
 LOCK=threading.RLock()
 DB=None
+DB_PATH=None
 LORE_PACK=None
 NARRATOR=Narrator()
 ACTIVE={}
@@ -37,10 +39,57 @@ PULSE_SECONDS=30
 STOP=threading.Event()
 
 def init_db(path):
-    global DB,LORE_PACK
-    DB=sqlite3.connect(path,check_same_thread=False)
-    LORE_PACK=lore_pack.folder(path)
-    DB.execute('CREATE TABLE IF NOT EXISTS worlds (code TEXT PRIMARY KEY, state TEXT NOT NULL)');DB.commit()
+    global DB,LORE_PACK,DB_PATH
+    connection=None
+    try:
+        connection=sqlite3.connect(path,check_same_thread=False)
+        save_guard.inspect_connection(connection)
+        connection.execute(save_guard.CREATE_TABLE);connection.commit()
+    except (sqlite3.DatabaseError,save_guard.SaveError) as exc:
+        if connection is not None:
+            try:connection.close()
+            except sqlite3.Error:pass
+        raise save_guard.SaveError(save_guard.startup_message(path,str(exc))) from exc
+    DB=connection;DB_PATH=path;LORE_PACK=lore_pack.folder(path)
+def start_database(path):
+    """Open the saved-worlds database and keep a dated copy of it for recovery."""
+    init_db(path)
+    if str(path)==':memory:':return None
+    return save_guard.copy_connection(DB,path)
+def restore_database(raw):
+    """Validate a save copy and replace every saved world, keeping the prior database."""
+    world.require(isinstance(DB_PATH,str) and DB is not None,'The saved-worlds database is not open.')
+    folder=save_guard.database_folder(DB_PATH)
+    temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
+    source=None
+    try:
+        with open(temp,'wb') as handle:
+            handle.write(raw);handle.flush();os.fsync(handle.fileno())
+        source=sqlite3.connect(str(temp))
+        count=save_guard.inspect_connection(source,require_table=True)
+        try:safety=save_guard.copy_connection(DB,DB_PATH,label=save_guard.BEFORE_RESTORE,verify=False)
+        except sqlite3.DatabaseError:
+            logging.warning('SQLite could not copy the damaged database; keeping its file bytes as the safety copy.')
+            safety=save_guard.copy_file(DB_PATH,label=save_guard.BEFORE_RESTORE)
+        try:
+            source.backup(DB)
+            restored=save_guard.inspect_connection(DB,require_table=True)
+            if restored!=count:raise save_guard.SaveError('The restored world count did not match the save copy.')
+        except BaseException:
+            try:
+                rollback=sqlite3.connect(str(safety))
+                try:rollback.backup(DB)
+                finally:rollback.close()
+            except Exception:
+                logging.exception('Could not put back the prior saved-worlds database after a failed restore.')
+                raise RuntimeError(f'The save copy could not be restored and the prior database could not be put back automatically. Restore {safety.name} from the backups folder before retrying.')
+            raise
+    finally:
+        if source is not None:source.close()
+        try:temp.unlink()
+        except OSError:pass
+    ACTIVE.clear()
+    return dict(restored=True,worlds=count,safety_copy=safety.name)
 def save(w):
     encoded=json.dumps(w)
     with DB:
@@ -207,9 +256,11 @@ def host_addresses():
     return _HOST_ADDRESSES
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self,status,data,ctype='application/json; charset=utf-8'):
+    def reply(self,status,data,ctype='application/json; charset=utf-8',headers=None):
         body=data if isinstance(data,bytes) else json.dumps(data).encode()
-        self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");self.end_headers();self.wfile.write(body)
+        self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        for name,value in (headers or {}).items():self.send_header(name,value)
+        self.end_headers();self.wfile.write(body)
     def do_GET(self):
         if self.path.startswith('/art/'):
             path=(ROOT/'static'/self.path.lstrip('/')).resolve();art_root=(ROOT/'static'/'art').resolve()
@@ -241,6 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         files['/lore-pack.js']=('lore-pack.js','text/javascript; charset=utf-8')
         files['/join-qr.js']=('join-qr.js','text/javascript; charset=utf-8')
         files['/project-templates-guide.txt']=('../docs/PROJECT-CREATION-TEMPLATES.md','text/plain; charset=utf-8')
+        files['/save-protection-guide.txt']=('../docs/SAVE-PROTECTION.md','text/plain; charset=utf-8')
         files['/continental-survey.json']=('continental-survey.json','application/json')
         files['/continental-reference.jpg']=('../reference/maps/continental-reference.jpg','image/jpeg')
         files['/resonance-reference.jpg']=('../reference/science/resonance-light-projection.jpg','image/jpeg')
@@ -265,6 +317,15 @@ class Handler(BaseHTTPRequestHandler):
         for index,name in enumerate(['CORP-E PRODUCTS.png','CORP-E PRODUCTS pt. 2.png','CODE.png','CODE FINAL.png']):
             files[f'/lore-transport-image-{index}.png']=('../reference/lore-transport/PROTOTYPE IMAGE v2/'+name,'image/png')
         if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses()))
+        if self.path=='/save-copy':
+            if not lore_pack.is_loopback(self.client_address[0]):return self.reply(403,dict(error=save_guard.SAME_COMPUTER))
+            try:
+                with LOCK:data=save_guard.snapshot_bytes(DB,DB_PATH)
+                return self.reply(200,data,'application/vnd.sqlite3',{'Content-Disposition':f'attachment; filename="{save_guard.download_name()}"'})
+            except save_guard.SaveError as exc:return self.reply(500,dict(error='Rose found a problem in its saved-worlds database: '+str(exc)))
+            except Exception:
+                logging.exception('Save copy download failed')
+                return self.reply(500,dict(error='The save copy could not be prepared. Your saved worlds are unchanged.'))
         if self.path=='/lore-pack.json':
             if LORE_PACK is None:return self.reply(500,dict(error='The lore pack is not initialized.'))
             try:return self.reply(200,lore_pack.read(LORE_PACK))
@@ -345,8 +406,49 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
         except Exception:
             self.reply(500,dict(error='The lore pack could not be changed. The prior pack is retained.'))
+    def save_write_allowed(self):
+        # Restoring replaces every saved world, so only a local host request may ask.
+        if not lore_pack.is_loopback(self.client_address[0]):
+            self.reply(403,dict(error=save_guard.SAME_COMPUTER))
+            n=self.request_length()
+            if 0<n<=65536:self.drain_body(n)
+            return False
+        origin=self.headers.get('Origin')
+        if origin:
+            from urllib.parse import urlparse
+            if urlparse(origin).netloc!=self.headers.get('Host'):
+                self.reply(400,dict(error='Cross-origin actions are not accepted.'))
+                n=self.request_length()
+                if 0<n<=65536:self.drain_body(n)
+                return False
+        return True
+    def save_restore_body(self):
+        n=self.request_length()
+        if self.headers.get('Content-Type','').split(';')[0].strip().lower()!='application/vnd.sqlite3':
+            if 0<n<=65536:self.drain_body(n)
+            raise ValueError('Choose a save copy file to restore.')
+        if not 0<n<=save_guard.MAX_UPLOAD:
+            if 0<n<=65536:self.drain_body(n)
+            raise ValueError('Choose a save copy of at most 128 MiB.')
+        self.connection.settimeout(30)
+        data=self.rfile.read(n)
+        if len(data)!=n:raise ValueError('The whole save copy was not received. Try again.')
+        return data
+    def save_restore(self):
+        try:
+            if not self.save_write_allowed():return
+            data=self.save_restore_body()
+            with LOCK:result=restore_database(data)
+            self.reply(200,result)
+        except save_guard.SaveError as exc:self.reply(400,dict(error='This save copy cannot be restored: '+str(exc)))
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
+        except RuntimeError as exc:self.reply(500,dict(error=str(exc)))
+        except Exception:
+            logging.exception('Save restore failed')
+            self.reply(500,dict(error='The save copy could not be restored. Your prior saved worlds are retained.'))
     def do_POST(self):
         if self.path=='/lore-pack':return self.lore_pack_post()
+        if self.path=='/save-restore':return self.save_restore()
         try:
             world.require(self.path=='/api','Not found.')
             origin=self.headers.get('Origin')
@@ -378,10 +480,16 @@ def main():
     except (OSError,ValueError) as exc:parser.error(str(exc))
     if args.pulse_seconds<5:parser.error('World pulses must be at least 5 seconds apart.')
     PULSE_SECONDS=args.pulse_seconds;NARRATOR=Narrator(args.narrator_url,args.narrator_model)
-    db=Path(args.db) if args.db else Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'Rose'/'worlds.sqlite3';db.parent.mkdir(parents=True,exist_ok=True);init_db(str(db))
+    db=Path(args.db) if args.db else Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'Rose'/'worlds.sqlite3';db.parent.mkdir(parents=True,exist_ok=True)
+    try:startup_copy=start_database(str(db))
+    except save_guard.SaveError as exc:raise SystemExit(str(exc)) from None
+    except (OSError,sqlite3.Error) as exc:raise SystemExit(f'Rose could not write its startup save copy beside {db}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from None
     try:http=ThreadingHTTPServer((args.host,args.port),Handler)
     except OSError as exc:raise SystemExit(f'Cannot open port {args.port}: {exc}. Try --port 8777.')
-    print(f'ROSE {world.VERSION}\nOpen http://localhost:{args.port}\nWorlds: {db}\nKeep this window open. Ctrl+C stops the host.',flush=True)
+    lines=[f'ROSE {world.VERSION}',f'Open http://localhost:{args.port}',f'Worlds: {db}']
+    if startup_copy:lines.append(f'Save copy: {startup_copy}')
+    lines.append('Keep this window open. Ctrl+C stops the host.')
+    print('\n'.join(lines),flush=True)
     worker=threading.Thread(target=run_clock,daemon=True);worker.start()
     if not args.no_browser:threading.Timer(.5,lambda:webbrowser.open(f'http://localhost:{args.port}')).start()
     try:http.serve_forever()

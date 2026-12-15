@@ -59,7 +59,18 @@ button:disabled{cursor:not-allowed}.vital-label{display:flex;justify-content:spa
 #launcher-join-url{display:block;font-size:11px;letter-spacing:.4px;color:var(--second);overflow-wrap:anywhere}
 #launcher-join-note{margin:8px 0 0;font-size:10px;letter-spacing:.6px;line-height:1.5}
 #entry-note{margin:0 0 10px;font-size:11px;letter-spacing:.6px;color:var(--second)}
-@media(max-width:760px){.launcher-grid{grid-template-columns:1fr}.launcher-card button{width:100%;align-self:stretch}#launcher-invite{flex-direction:column;align-items:flex-start;gap:12px}#launcher-qr{order:0;margin-left:0}#launcher-qr svg{width:148px;height:148px}}
+/* Save protection sits under the launcher cards: dated copies, download and restore. */
+.save-protection{margin:0 0 20px;padding:14px 16px;border:1px solid var(--edge);background:rgba(0,0,0,.18)}
+.save-protection .field-top{padding:0 0 10px}
+.save-protection h2{font-size:10px;letter-spacing:1px;margin:0;color:var(--accent)}
+.save-protection .field-top span{color:var(--muted)}
+.save-protection p{font-size:11px;color:var(--muted);margin:0 0 10px}
+.save-protection .save-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.save-protection button{font-size:10px;padding:9px 12px}
+.save-protection label{font-size:10px;margin:0;line-height:1.5;flex:1 1 220px;min-width:0;max-width:100%}
+.save-protection input{padding:8px;font-size:11px;max-width:100%}
+#save-message{color:var(--accent);min-height:1.5em;margin:8px 0 0;overflow-wrap:anywhere}
+@media(max-width:760px){.launcher-grid{grid-template-columns:1fr}.launcher-card button{width:100%;align-self:stretch}.save-protection .save-actions{flex-direction:column;align-items:stretch}.save-protection button{width:100%}#launcher-invite{flex-direction:column;align-items:flex-start;gap:12px}#launcher-qr{order:0;margin-left:0}#launcher-qr svg{width:148px;height:148px}}
 
 .field-preview{font-size:10px;line-height:1.7;color:#e8c99b;white-space:pre-line;margin:8px 0;padding:8px 10px;border-left:2px solid #8f9d83;background:#0d1713cc;overflow-wrap:anywhere}.field-preview[hidden]{display:none}#field-receipt{font-size:9px;line-height:1.6;overflow-wrap:anywhere}
 
