@@ -5,7 +5,9 @@
  mobile widths. The save/resume flow runs at 1440 and 390 pixels: it reloads
  with the tab seat kept so the page resumes automatically, then clears the tab
  seat, reloads, resumes the recorded seat, restarts the host on the same
- database and resumes again.
+ database and resumes again. After each resume the flow checks that the
+ launcher, the game panel and the world map have no horizontal scroll and no
+ edge overflow.
  Run from rose/: "$FREEBUFF_BUN" tests/ui-lore-edit-browser.cjs
  Chromium: set ROSE_CHROME, or the test uses a known Chrome path. A missing
  browser fails; set ROSE_ALLOW_NO_CHROME=1 to skip it.
@@ -731,6 +733,10 @@ async function main() {
       const label = `${width} save/resume`;
       const height = width > 760 ? 900 : 844;
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      const checkLayout = async state => {
+        const layout = await mainMeasure();
+        checkNoOverflow(width, `save/resume ${state}`, layout);
+      };
       const routeBefore = await openWorldMap(`${label} before reload`);
       // Entering the local field stops the route but keeps the arrival point.
       check(`${label}: the world map shows the arrival before the reload`, /^STOPPED/.test(routeBefore) && /WORLD \[-9\.80,3\.20\]/.test(routeBefore), routeBefore);
@@ -749,6 +755,7 @@ async function main() {
       await plainLoaded;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('entry').hidden && !document.getElementById('game').hidden && document.getElementById('connection').textContent === 'HOST CONNECTED' && window.RoseCreator && window.RoseCreator.ready`, `${label} automatic resume after a plain reload`, 30000);
       await sleep(400);
+      await checkLayout('game panel after plain reload');
       const auto = await pageFacts();
       check(`${label}: a plain reload resumes automatically without RESUME`, auto.entryHidden && !auto.gameHidden && auto.connection === 'HOST CONNECTED' && auto.error === '', auto);
       check(`${label}: the plain reload resumes the same seat`, Boolean(auto.stored) && auto.stored.id === before.stored.id && auto.stored.code === before.stored.code && auto.worldCode.includes(before.stored.code), { before: before.stored, after: auto.stored, worldCode: auto.worldCode });
@@ -758,6 +765,7 @@ async function main() {
       const plainDiff = worldDiff(worldBefore, worldAfterPlain);
       check(`${label}: the plain reload keeps the saved world`, plainDiff.length === 0, { changed: plainDiff });
       const routeAfterPlain = await openWorldMap(`${label} after plain reload`);
+      await checkLayout('world map after plain reload');
       check(`${label}: the plain reload keeps the traveled point`, /^STOPPED/.test(routeAfterPlain) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterPlain), routeAfterPlain);
 
       // A closed tab loses its sessionStorage seat but keeps the recorded seat in localStorage.
@@ -766,10 +774,12 @@ async function main() {
       await cdp.send('Page.reload', { ignoreCache: true });
       await loaded;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after reload`, 20000);
+      await checkLayout('launcher after reload');
       const reloaded = await launcherFacts();
       check(`${label}: a reload without the tab seat offers RESUME`, !reloaded.resumeHidden && reloaded.resumeText === 'RESUME SAVED SESSION →' && reloaded.session === null && reloaded.error === '', reloaded);
       check(`${label}: the launcher names the recorded seat and room`, reloaded.seat === `RECORDED SEAT · ROOM ${before.stored.code}` && reloaded.error === '', { seat: reloaded.seat, error: reloaded.error });
       await resumeSeat(`${label} after reload`);
+      await checkLayout('game panel after reload resume');
       const resumed = await pageFacts();
       check(`${label}: the reload resumes the same seat`, Boolean(resumed.stored) && resumed.stored.id === before.stored.id && resumed.stored.code === before.stored.code && resumed.worldCode.includes(before.stored.code), { before: before.stored, after: resumed.stored, worldCode: resumed.worldCode });
       check(`${label}: the reload keeps the explorer, supplies and character sheet`, resumed.me.includes(`Browser ${width}`) && resumed.inventory === before.inventory && resumed.sheet === before.sheet, { me: resumed.me, inventory: resumed.inventory, sameSheet: resumed.sheet === before.sheet });
@@ -779,6 +789,7 @@ async function main() {
       const reloadDiff = worldDiff(worldBefore, worldAfterReload);
       check(`${label}: the reload keeps the saved world`, reloadDiff.length === 0, { changed: reloadDiff });
       const routeAfterReload = await openWorldMap(`${label} after reload`);
+      await checkLayout('world map after reload resume');
       check(`${label}: the resumed seat stands at the traveled point`, /^STOPPED/.test(routeAfterReload) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterReload), routeAfterReload);
 
       await evaluate(`sessionStorage.removeItem('rose-session'); true`);
@@ -801,9 +812,11 @@ async function main() {
       await cdp.send('Page.navigate', { url: base + '/' });
       await loadedAgain;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after host restart`, 20000);
+      await checkLayout('launcher after host restart');
       const restarted = await launcherFacts();
       check(`${label}: the restarted host offers the recorded seat`, !restarted.resumeHidden && restarted.seat === `RECORDED SEAT · ROOM ${before.stored.code}` && restarted.error === '', { seat: restarted.seat, error: restarted.error });
       await resumeSeat(`${label} after host restart`);
+      await checkLayout('game panel after host restart resume');
       const afterRestart = await pageFacts();
       check(`${label}: the restarted host resumes the same seat`, Boolean(afterRestart.stored) && afterRestart.stored.id === before.stored.id && afterRestart.stored.code === before.stored.code && afterRestart.worldCode.includes(before.stored.code), { before: before.stored, after: afterRestart.stored, worldCode: afterRestart.worldCode });
       check(`${label}: the restarted world keeps the explorer, supplies and character sheet`, afterRestart.me.includes(`Browser ${width}`) && afterRestart.inventory === before.inventory && afterRestart.sheet === before.sheet, { me: afterRestart.me, inventory: afterRestart.inventory, sameSheet: afterRestart.sheet === before.sheet });
@@ -813,6 +826,7 @@ async function main() {
       const restartDiff = worldDiff(worldBefore, worldAfterRestart);
       check(`${label}: the restart keeps the saved world`, restartDiff.length === 0, { changed: restartDiff });
       const routeAfterRestart = await openWorldMap(`${label} after host restart`);
+      await checkLayout('world map after host restart resume');
       check(`${label}: the restarted world keeps the traveled point`, /^STOPPED/.test(routeAfterRestart) && /WORLD \[-9\.80,3\.20\]/.test(routeAfterRestart), routeAfterRestart);
     };
 
