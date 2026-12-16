@@ -4,7 +4,7 @@ const make=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textCont
 let session=RoseUI.session('sessionStorage'),state=null,busy=false,suggestion=null,catalog=null,loadedCharacterId=null;
 let sessionEpoch=0,readEpoch=0,polling=null,lastResultKey=null,pollError=null;
 $('resume').hidden=!RoseUI.session('localStorage');
-let entryMode=null,pendingInvite='',hostAddresses=[],saveStatus={recovery:false,error:'',backups:[]};
+let entryMode=null,pendingInvite='',hostAddresses=[],saveStatus={recovery:false,error:'',backups:[],last_copy:''};
 function rememberedName(){return RoseUI.read('localStorage','rose-name')||'';}
 function inviteOrigin(){
  const here=typeof location!=='undefined'?location:{},host=String(here.hostname||''),join=typeof RoseJoinQr!=='undefined'?RoseJoinQr:null;
@@ -53,12 +53,17 @@ let saveCopyFile=null,saveCopyWorking=false;
 function saveMessage(text){$('save-message').textContent=text;}
 function renderSaveStatus(data){
  const recovery=Boolean(data?.recovery),backups=Array.isArray(data?.backups)?data.backups:[];
- saveStatus={recovery,error:data?.error||'',backups};
+ const lastCopy=typeof data?.last_copy==='string'?data.last_copy:'';
+ const minutes=Number.isFinite(Number(data?.backup_minutes))?Number(data.backup_minutes):30;
+ const maxBackups=Number.isFinite(Number(data?.max_backups))&&Number(data.max_backups)>0?Number(data.max_backups):20;
+ saveStatus={recovery,error:data?.error||'',backups,last_copy:lastCopy};
  $('save-recovery').hidden=!recovery;$('save-recovery-reason').textContent=recovery?saveStatus.error:'';
- $('launcher-grid').hidden=recovery;$('save-download').hidden=recovery;
- $('save-protection-intro').textContent=recovery?'Rose is in recovery mode. Restore a dated backup or a downloaded save copy. Restoring replaces every saved world on this host.':'Rose copies the saved-worlds database into a dated file in its backups folder when the host starts. Download a copy to keep somewhere else, or restore a copy you downloaded. Restoring replaces every saved world on this host.';
+ $('launcher-grid').hidden=recovery;$('save-download').hidden=recovery;$('save-backup-now').hidden=recovery;
+ $('save-last-copy').textContent=lastCopy?`Last copy: ${lastCopy}`:'Last copy: none yet.';
+ const timed=minutes>0?`every ${minutes} minute${minutes===1?'':'s'} while the host runs, `:'';
+ $('save-protection-intro').textContent=recovery?'Rose is in recovery mode. Restore a dated backup or a downloaded save copy. Restoring replaces every saved world on this host.':`Rose copies the saved-worlds database into dated files in its backups folder when the host starts, ${timed}when the host stops cleanly and before a restore. Rose keeps the newest ${maxBackups} dated copies. Use BACK UP NOW or download a copy to keep somewhere else. Restoring replaces every saved world on this host.`;
  if(recovery&&!$('entry-form-panel').hidden){entryMode=null;$('entry-form-panel').hidden=true;$('character-builder').hidden=true;$('launcher').hidden=false;}
- const select=$('save-backup-select');select.replaceChildren(new Option('Choose a dated backup…',''),...backups.map(b=>new Option(`${b.name}${b.worlds===1?' · 1 saved world':` · ${b.worlds} saved worlds`}${b.kind==='before-restore'?' · before restore':''}`,b.name)));select.value='';$('save-backup-restore').hidden=true;$('save-backups').hidden=!backups.length;
+ const select=$('save-backup-select'),chosen=select.value;select.replaceChildren(new Option('Choose a dated backup…',''),...backups.map(b=>new Option(`${b.name}${b.worlds===1?' · 1 saved world':` · ${b.worlds} saved worlds`}${b.kind==='before-restore'?' · before restore':''}`,b.name)));if(chosen&&backups.some(b=>b.name===chosen)){select.value=chosen;$('save-backup-restore').hidden=false;}else{if(chosen&&$('save-message').textContent.startsWith(`Selected dated backup “${chosen}”`))saveMessage('');select.value='';$('save-backup-restore').hidden=true;}$('save-backups').hidden=!backups.length;
  renderInvite();
 }
 async function loadSaveStatus(){try{const response=await fetch('/save-status');if(!response.ok)return;renderSaveStatus(await response.json());}catch{}}
@@ -70,6 +75,14 @@ $('save-download').onclick=async()=>{
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   saveMessage(`Downloaded ${name}. Keep it somewhere other than this computer for a full backup.`);
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-download').disabled=false;}
+};
+$('save-backup-now').onclick=async()=>{
+ if(saveCopyWorking)return;saveCopyWorking=true;$('save-backup-now').disabled=true;saveMessage('Making a dated save copy…');
+ try{const response=await fetch('/save-backup',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});let body=null;try{body=await response.json();}catch{}
+  if(!response.ok)throw Error(body?.error||'The host could not make a save copy.');
+  saveMessage(`Saved ${body.name} with ${body.worlds} saved world${body.worlds===1?'':'s'}.`);
+  await loadSaveStatus();
+ }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-backup-now').disabled=false;}
 };
 $('save-restore-file').onchange=e=>{
  const file=e.target.files[0];saveCopyFile=null;$('save-restore').hidden=true;$('save-backup-select').value='';$('save-backup-restore').hidden=true;
@@ -109,6 +122,7 @@ pendingInvite=typeof RoseJoinQr!=='undefined'&&typeof location!=='undefined'?Ros
 if(pendingInvite){openEntry('saved');$('code').value=pendingInvite;$('entry-note').hidden=false;$('entry-note').textContent=`JOIN LINK · ROOM ${pendingInvite} · ${recordedSeat(pendingInvite)?'RESUMING RECORDED SEAT':$('name').value.trim()?'JOINING…':'ENTER YOUR NAME TO JOIN'}`;}
 fetch('/health').then(r=>r.ok?r.json():null).then(h=>{if(h&&Array.isArray(h.addresses))hostAddresses=h.addresses.slice(0,3);renderInvite();}).catch(()=>{});
 loadSaveStatus();
+window.addEventListener('focus',()=>{if(!document.hidden&&!$('launcher').hidden)loadSaveStatus();});
 let crt=RoseUI.read('localStorage','rose-crt')!=='off';
 const displayProfile=$('display-profile'),savedDisplay=RoseUI.read('localStorage','rose-display-profile');
 displayProfile.value=['soft','sharp'].includes(savedDisplay)?savedDisplay:'soft';
@@ -146,7 +160,7 @@ async function action(op,data={}){
   return !answer.result||answer.result.intent!==null;
  }catch(e){if(generation===sessionEpoch)error(e.message);return false;}finally{if(generation===sessionEpoch){lock(false);await poll();}}
 }
-function disconnect(){useSession(null);state=null;loadedCharacterId=null;RoseField.reset();RoseWorld.reset();lock(false);RoseUI.remove('sessionStorage','rose-session');$('game').hidden=true;$('entry').hidden=false;showLauncher();$('character-apply').hidden=true;$('response').hidden=true;$('model-prose').textContent='';$('connection').textContent='DISCONNECTED';document.body.removeAttribute('data-region');document.body.classList.remove('remote');$('resume').hidden=!RoseUI.session('localStorage');}
+function disconnect(){useSession(null);state=null;loadedCharacterId=null;RoseField.reset();RoseWorld.reset();lock(false);RoseUI.remove('sessionStorage','rose-session');$('game').hidden=true;$('entry').hidden=false;showLauncher();loadSaveStatus();$('character-apply').hidden=true;$('response').hidden=true;$('model-prose').textContent='';$('connection').textContent='DISCONNECTED';document.body.removeAttribute('data-region');document.body.classList.remove('remote');$('resume').hidden=!RoseUI.session('localStorage');}
 function gameReason(command){const s=state;if(!s)return '';if(!s.started)return 'The host must begin the expedition.';if(s.paused)return 'The host has paused this world.';const observed=/^(look|inspect|listen|inventory|map|return|remote survey|inspect environment|inspect particles)$/.test(command)||/^inspect (gear|weapon) [\w_]+$/.test(command)||!s.particles?.percept.address&&/^inspect material (structure|project|hex) [\w,-]+$/.test(command);if(s.particles?.percept.address&&!observed&&!/^(eat|drink|wait|advance void|retreat void|return from void)/.test(command))return 'Return through the recorded void trace before baseline work.';if(s.me.remote&&!observed)return 'Return from remote observation before physical actions.';const availability=s.scene.action_availability?.[command];if(availability)return availability.reason;if(s.scene.combat?.active&&!observed)return 'Resolve the encounter before ordinary field work.';return '';}
 function refreshControls(){for(const b of document.querySelectorAll('button'))if(b.dataset.gameAction!==undefined)RoseUI.rule(b,gameReason(b.dataset.gameAction));RoseUI.rule($('submit-action'),!state?.started?'The host must begin the expedition.':state.paused?'The host has paused this world.':'');RoseUI.locks(busy);}
 function actionButton(b,command){b.dataset.gameAction=command;return b;}

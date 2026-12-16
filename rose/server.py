@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import socket
 import sqlite3
 import threading
@@ -38,6 +39,7 @@ RECOVERY=None
 NARRATOR=Narrator()
 ACTIVE={}
 PULSE_SECONDS=30
+BACKUP_SECONDS=30*60
 STOP=threading.Event()
 
 def init_db(path,require_table=False):
@@ -75,9 +77,43 @@ def start_database_or_recover(path):
     try:return save_guard.copy_connection(DB,path),None
     except save_guard.SaveError as exc:
         raise save_guard.SaveError(f'Rose could not write a checked startup save copy beside {path}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from exc
+def backup_now():
+    """Make a dated copy of the saved worlds on demand."""
+    world.require(RECOVERY is None and DB is not None and isinstance(DB_PATH,str),'The saved-worlds database is not open. Restore a saved copy first.')
+    with LOCK:
+        world.require(RECOVERY is None and DB is not None,'The saved-worlds database is not open. Restore a saved copy first.')
+        return save_guard.copy_connection(DB,DB_PATH)
+def timed_backup():
+    """Keep a dated copy while the host runs; log a failure and keep the host running."""
+    if RECOVERY is not None or DB is None or not isinstance(DB_PATH,str) or DB_PATH==':memory:':return None
+    with LOCK:
+        if RECOVERY is not None or DB is None:return None
+        try:return save_guard.copy_connection(DB,DB_PATH)
+        except Exception as exc:
+            logging.warning('Timed save copy could not be made: %s',exc)
+            return None
+def clean_stop_copy():
+    """Keep one dated copy on a clean stop; log a failure and let the host stop."""
+    if RECOVERY is not None or DB is None or not isinstance(DB_PATH,str) or DB_PATH==':memory:':return None
+    with LOCK:
+        if DB is None:return None
+        try:return save_guard.copy_connection(DB,DB_PATH)
+        except Exception as exc:
+            logging.warning('Clean-stop save copy could not be made: %s',exc)
+            return None
+def run_backups(stop=None,action=None):
+    """Make timed copies at the set interval until the host stops."""
+    stop=STOP if stop is None else stop
+    action=timed_backup if action is None else action
+    if BACKUP_SECONDS<=0:return
+    while not stop.wait(BACKUP_SECONDS):
+        action()
+def stop_requested(signum,frame):
+    raise KeyboardInterrupt
 def restore_database(raw):
     """Validate a save copy and replace every saved world, keeping the prior database."""
     world.require(isinstance(DB_PATH,str) and DB is not None,'The saved-worlds database is not open.')
+    save_guard.require_free_space(DB_PATH,extra=len(raw))
     folder=save_guard.database_folder(DB_PATH)
     temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
     source=None
@@ -113,6 +149,7 @@ def recover_database(raw):
     """Replace a damaged database from a checked save copy and open it without a restart."""
     global RECOVERY
     world.require(RECOVERY is not None and isinstance(DB_PATH,str),'Rose is not in recovery mode.')
+    save_guard.require_free_space(DB_PATH,extra=len(raw))
     folder=save_guard.database_folder(DB_PATH)
     temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
     source=None
@@ -127,6 +164,7 @@ def recover_database(raw):
         source.close();source=None
         if live.exists():
             try:safety=save_guard.copy_file(DB_PATH,label=save_guard.BEFORE_RESTORE)
+            except save_guard.SpaceError:raise
             except OSError as exc:raise RuntimeError('The damaged database could not be kept as a safety copy. The file was not changed; check free disk space and folder permissions.') from exc
         try:
             os.replace(temp,DB_PATH)
@@ -399,14 +437,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/health':return self.reply(200,dict(ok=True,game='Rose',version=world.VERSION,addresses=host_addresses(),recovery=RECOVERY is not None))
         if self.path=='/save-status':
             if not lore_pack.is_loopback(self.client_address[0]):return self.reply(403,dict(error=save_guard.SAME_COMPUTER))
-            backups=save_guard.list_backups(DB_PATH) if isinstance(DB_PATH,str) else []
-            return self.reply(200,dict(recovery=RECOVERY is not None,error=RECOVERY or '',backups=backups))
+            with LOCK:backups=save_guard.list_backups(DB_PATH) if isinstance(DB_PATH,str) else []
+            last_copy=save_guard.backup_time_text(backups[0]['name']) if backups else ''
+            return self.reply(200,dict(recovery=RECOVERY is not None,error=RECOVERY or '',backups=backups,last_copy=last_copy,backup_minutes=BACKUP_SECONDS//60,max_backups=save_guard.MAX_BACKUPS))
         if self.path=='/save-copy':
             if not lore_pack.is_loopback(self.client_address[0]):return self.reply(403,dict(error=save_guard.SAME_COMPUTER))
             if RECOVERY is not None:return self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
             try:
                 with LOCK:data=save_guard.snapshot_bytes(DB,DB_PATH)
                 return self.reply(200,data,'application/vnd.sqlite3',{'Content-Disposition':f'attachment; filename="{save_guard.download_name()}"'})
+            except save_guard.SpaceError as exc:return self.reply(507,dict(error=str(exc)))
             except save_guard.SaveError as exc:return self.reply(500,dict(error='Rose found a problem in its saved-worlds database: '+str(exc)))
             except Exception:
                 logging.exception('Save copy download failed')
@@ -525,12 +565,39 @@ class Handler(BaseHTTPRequestHandler):
             data=self.save_restore_body()
             with LOCK:result=recover_database(data) if RECOVERY is not None else restore_database(data)
             self.reply(200,result)
+        except save_guard.SpaceError as exc:self.reply(507,dict(error='The save copy cannot be restored: '+str(exc)))
         except save_guard.SaveError as exc:self.reply(400,dict(error='This save copy cannot be restored: '+str(exc)))
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
         except RuntimeError as exc:self.reply(500,dict(error=str(exc)))
         except Exception:
             logging.exception('Save restore failed')
             self.reply(500,dict(error='The save copy could not be restored. Your prior saved worlds are retained.'))
+    def save_backup_now(self):
+        try:
+            if not self.save_write_allowed():return
+            n=self.request_length()
+            if self.headers.get('Content-Type','').split(';')[0].strip().lower()!='application/json':
+                if 0<n<=65536:self.drain_body(n)
+                raise ValueError('Press BACK UP NOW to make a dated save copy.')
+            if not 0<n<=4096:
+                if 0<n<=65536:self.drain_body(n)
+                raise ValueError('Press BACK UP NOW to make a dated save copy.')
+            self.connection.settimeout(10)
+            try:d=json.loads(self.rfile.read(n))
+            except (ValueError,UnicodeDecodeError):raise ValueError('Press BACK UP NOW to make a dated save copy.')
+            if not isinstance(d,dict):raise ValueError('Press BACK UP NOW to make a dated save copy.')
+            if RECOVERY is not None:
+                self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
+                return
+            path=backup_now()
+            worlds=save_guard.inspect_file(path)
+            self.reply(200,dict(backed_up=True,name=path.name,worlds=worlds,last_copy=save_guard.backup_time_text(path.name)))
+        except save_guard.SpaceError as exc:self.reply(507,dict(error=str(exc)))
+        except save_guard.SaveError as exc:self.reply(500,dict(error='Rose could not make a save copy: '+str(exc)))
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
+        except Exception:
+            logging.exception('Manual save copy failed')
+            self.reply(500,dict(error='The save copy could not be made. Your saved worlds are unchanged.'))
     def save_backup_restore(self):
         try:
             if not self.save_write_allowed():return
@@ -552,6 +619,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:result=recover_database(raw) if RECOVERY is not None else restore_database(raw)
             result['source']=path.name
             self.reply(200,result)
+        except save_guard.SpaceError as exc:self.reply(507,dict(error='The save copy cannot be restored: '+str(exc)))
         except save_guard.SaveError as exc:self.reply(400,dict(error='This dated backup cannot be restored: '+str(exc)))
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
         except RuntimeError as exc:self.reply(500,dict(error=str(exc)))
@@ -562,6 +630,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/lore-pack':return self.lore_pack_post()
         if self.path=='/save-restore':return self.save_restore()
         if self.path=='/save-restore-backup':return self.save_backup_restore()
+        if self.path=='/save-backup':return self.save_backup_now()
         try:
             world.require(self.path=='/api','Not found.')
             if RECOVERY is not None:
@@ -591,13 +660,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
 
 def main():
-    global NARRATOR,PULSE_SECONDS
+    global NARRATOR,PULSE_SECONDS,BACKUP_SECONDS
     parser=argparse.ArgumentParser(description='Rose text adventure host')
-    parser.add_argument('--host',default='0.0.0.0');parser.add_argument('--port',type=int,default=8778);parser.add_argument('--db');parser.add_argument('--rules',default=str(ROOT/'rules.json'));parser.add_argument('--no-browser',action='store_true');parser.add_argument('--pulse-seconds',type=int,default=30);parser.add_argument('--narrator-url',default=os.getenv('ROSE_NARRATOR_URL',''));parser.add_argument('--narrator-model',default=os.getenv('ROSE_NARRATOR_MODEL','local'));args=parser.parse_args()
+    parser.add_argument('--host',default='0.0.0.0');parser.add_argument('--port',type=int,default=8778);parser.add_argument('--db');parser.add_argument('--rules',default=str(ROOT/'rules.json'));parser.add_argument('--no-browser',action='store_true');parser.add_argument('--pulse-seconds',type=int,default=30);parser.add_argument('--backup-minutes',type=int,default=30);parser.add_argument('--narrator-url',default=os.getenv('ROSE_NARRATOR_URL',''));parser.add_argument('--narrator-model',default=os.getenv('ROSE_NARRATOR_MODEL','local'));args=parser.parse_args()
     try:engine.load(args.rules)
     except (OSError,ValueError) as exc:parser.error(str(exc))
     if args.pulse_seconds<5:parser.error('World pulses must be at least 5 seconds apart.')
-    PULSE_SECONDS=args.pulse_seconds;NARRATOR=Narrator(args.narrator_url,args.narrator_model)
+    if args.backup_minutes<0:parser.error('Backup minutes must be zero or more.')
+    PULSE_SECONDS=args.pulse_seconds;BACKUP_SECONDS=args.backup_minutes*60;NARRATOR=Narrator(args.narrator_url,args.narrator_model)
     db=Path(args.db) if args.db else Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'Rose'/'worlds.sqlite3';db.parent.mkdir(parents=True,exist_ok=True)
     try:startup_copy,recovery=start_database_or_recover(str(db))
     except save_guard.SaveError as exc:raise SystemExit(str(exc)) from None
@@ -611,9 +681,18 @@ def main():
     lines.append('Keep this window open. Ctrl+C stops the host.')
     print('\n'.join(lines),flush=True)
     worker=threading.Thread(target=run_clock,daemon=True);worker.start()
+    backup_worker=threading.Thread(target=run_backups,daemon=True) if BACKUP_SECONDS>0 else None
+    if backup_worker:backup_worker.start()
     if not args.no_browser:threading.Timer(.5,lambda:webbrowser.open(f'http://localhost:{args.port}')).start()
+    try:signal.signal(signal.SIGTERM,stop_requested)
+    except (AttributeError,OSError,ValueError):pass
     try:http.serve_forever()
     except KeyboardInterrupt:pass
-    finally:STOP.set();worker.join(3);http.server_close()
+    finally:
+        STOP.set();worker.join(3)
+        if backup_worker:backup_worker.join(3)
+        http.server_close()
+        clean_copy=clean_stop_copy()
+        if clean_copy:print(f'Clean-stop save copy: {clean_copy}',flush=True)
     if DB is not None:DB.close()
 if __name__=='__main__':main()

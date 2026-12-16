@@ -12,6 +12,9 @@ module.exports=async({ids,base})=>{
  assert.equal(ids['save-recovery-reason'].textContent,'');
  assert.equal(ids['save-download'].tagName,'BUTTON');
  assert.equal(ids['save-download'].hidden,false);
+ assert.equal(ids['save-backup-now'].tagName,'BUTTON');
+ assert.equal(ids['save-backup-now'].hidden,false,'Back up now shows for a good database');
+ assert.equal(ids['save-last-copy'].tagName,'P');
  assert.equal(ids['save-restore'].tagName,'BUTTON');
  assert.equal(ids['save-restore'].hidden,true,'Restore waits for a chosen file');
  assert.equal(ids['save-backup-select'].tagName,'SELECT');
@@ -20,8 +23,15 @@ module.exports=async({ids,base})=>{
  assert.equal(ids['save-message'].textContent,'');
  assert.equal(ids['save-restore-file'].tagName,'INPUT');
 
- // The host lists its dated startup copy, and the launcher restores it after a second click.
+ // The host lists its dated startup copy, shows the last-copy time and makes a copy on Back up now.
  await waitFor(()=>ids['save-backup-select'].children.length>1&&!ids['save-backups'].hidden,()=>'Dated backups listed: '+ids['save-backup-select'].children.length);
+ assert.match(ids['save-last-copy'].textContent,/^Last copy: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+ const backupsBefore=ids['save-backup-select'].children.length;
+ await ids['save-backup-now'].click();
+ await waitFor(()=>/^Saved worlds-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3 with \d+ saved worlds?\.$/.test(ids['save-message'].textContent)&&ids['save-backup-select'].children.length>backupsBefore,()=>'Back up now result: '+ids['save-message'].textContent+' / '+ids['save-backup-select'].children.length);
+ assert.equal(ids['save-backup-now'].disabled,false,'Back up now returns after the copy');
+ assert.match(ids['save-last-copy'].textContent,/^Last copy: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+ // The launcher restores the newest dated copy after a second click.
  const backupNames=ids['save-backup-select'].children.slice(1).map(option=>option.value);
  assert.ok(backupNames.some(name=>/^worlds-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3$/.test(name)),'A dated backup name is offered: '+backupNames.join(', '));
  const backupName=backupNames[0],escaped=backupName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -78,5 +88,5 @@ module.exports=async({ids,base})=>{
  assert.equal(ids['save-restore'].hidden,true);
  assert.equal(ids['save-restore'].disabled,false);
  assert.equal(ids['save-restore-file'].value,'');
- console.log('PASS: launcher save protection — dated startup backup restore, dated copy download, empty and oversized file checks, refused damaged copy with a clear error, and restore with the safety copy named.');
+ console.log('PASS: launcher save protection — dated startup backup restore, Back up now with last-copy time, dated copy download, empty and oversized file checks, refused damaged copy with a clear error, and restore with the safety copy named.');
 };

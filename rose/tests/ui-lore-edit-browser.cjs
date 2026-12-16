@@ -779,12 +779,18 @@ async function main() {
       await loaded;
       await waitUntil(`document.readyState === 'complete' && document.getElementById('launcher') && !document.getElementById('launcher').hidden && !document.getElementById('resume').hidden`, `${label} launcher after reload`, 20000);
       await checkLayout('launcher after reload');
+      await waitUntil(`/^Last copy: \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(document.getElementById('save-last-copy').textContent)`, `${label} last-copy time`, 15000);
       const savePanel = await evaluate(`(() => {
-        const panel = document.getElementById('save-protection'), button = document.getElementById('save-download'), input = document.getElementById('save-restore-file'), confirm = document.getElementById('save-restore');
+        const panel = document.getElementById('save-protection'), button = document.getElementById('save-download'), backupNow = document.getElementById('save-backup-now'), lastCopy = document.getElementById('save-last-copy'), input = document.getElementById('save-restore-file'), confirm = document.getElementById('save-restore');
         const rect = panel.getBoundingClientRect();
-        return { visible: !panel.hidden && !document.getElementById('launcher').hidden && panel.offsetParent !== null && button.offsetParent !== null && input.offsetParent !== null && confirm.hidden, download: button.textContent, file: input.type, left: Math.round(rect.left), right: Math.round(rect.right), width: innerWidth };
+        return { visible: !panel.hidden && !document.getElementById('launcher').hidden && panel.offsetParent !== null && button.offsetParent !== null && backupNow.offsetParent !== null && lastCopy.offsetParent !== null && input.offsetParent !== null && confirm.hidden, download: button.textContent, backupNow: backupNow.textContent, lastCopy: lastCopy.textContent, file: input.type, left: Math.round(rect.left), right: Math.round(rect.right), width: innerWidth };
       })()`);
-      check(`${label}: the launcher offers save copy download and restore`, savePanel.visible && savePanel.download === 'DOWNLOAD SAVE COPY →' && savePanel.file === 'file' && savePanel.left >= 0 && savePanel.right <= savePanel.width, savePanel);
+      check(`${label}: the launcher offers save copy download and restore`, savePanel.visible && savePanel.download === 'DOWNLOAD SAVE COPY →' && savePanel.backupNow === 'BACK UP NOW →' && /^Last copy: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(savePanel.lastCopy) && savePanel.file === 'file' && savePanel.left >= 0 && savePanel.right <= savePanel.width, savePanel);
+      const copiesBefore = await evaluate(`document.getElementById('save-backup-select').children.length`);
+      await evaluate(`document.getElementById('save-backup-now').click(); true`);
+      await waitUntil(`/^Saved worlds-\\d{4}-\\d{2}-\\d{2}-\\d{6}(-\\d+)?\\.sqlite3 with \\d+ saved worlds?\\.$/.test(document.getElementById('save-message').textContent) && document.getElementById('save-backup-select').children.length > ${copiesBefore}`, `${label} BACK UP NOW`, 30000);
+      const backedUp = await evaluate(`({ message: document.getElementById('save-message').textContent, lastCopy: document.getElementById('save-last-copy').textContent, disabled: document.getElementById('save-backup-now').disabled })`);
+      check(`${label}: BACK UP NOW makes a dated copy and updates the last-copy time`, /^Saved worlds-.*\.sqlite3 with \d+ saved worlds?\.$/.test(backedUp.message) && /^Last copy: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(backedUp.lastCopy) && !backedUp.disabled, backedUp);
       const saveCopy = await evaluate(`fetch('/save-copy').then(async response => { const bytes = new Uint8Array(await response.arrayBuffer()); let binary = ''; for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768)); return { status: response.status, type: response.headers.get('Content-Type'), disposition: response.headers.get('Content-Disposition'), head: String.fromCharCode(...bytes.slice(0, 15)), size: bytes.length, base64: btoa(binary) }; })`);
       check(`${label}: the host serves a dated SQLite save copy`, saveCopy.status === 200 && saveCopy.type === 'application/vnd.sqlite3' && /^attachment; filename="Rose-save-copy-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.sqlite3"$/.test(saveCopy.disposition) && saveCopy.head === 'SQLite format 3' && saveCopy.size > 0 && saveCopy.base64.length > 0, { ...saveCopy, base64: 'omitted' });
       const copyFile = path.join(temp, 'Rose-save-copy-browser.sqlite3');
@@ -888,13 +894,14 @@ async function main() {
         const facts = await evaluate(`(() => {
           const panel = document.getElementById('save-recovery'), reason = document.getElementById('save-recovery-reason');
           const select = document.getElementById('save-backup-select'), wrap = document.getElementById('save-backups');
-          const grid = document.getElementById('launcher-grid'), download = document.getElementById('save-download');
+          const grid = document.getElementById('launcher-grid'), download = document.getElementById('save-download'), backupNow = document.getElementById('save-backup-now');
           const rect = panel.getBoundingClientRect();
           return {
             visible: !panel.hidden && panel.offsetParent !== null,
             reason: reason.textContent,
             gridHidden: grid.hidden && grid.offsetParent === null,
             downloadHidden: download.hidden && download.offsetParent === null,
+            backupNowHidden: backupNow.hidden && backupNow.offsetParent === null,
             wrapVisible: !wrap.hidden && wrap.offsetParent !== null,
             options: [...select.options].map(option => ({ value: option.value, text: option.textContent })),
             placeholder: select.value,
@@ -904,7 +911,7 @@ async function main() {
           };
         })()`);
         check(`${label}: the recovery panel is visible and explains the damage`, facts.visible && /recovery mode/.test(facts.reason) && /not a SQLite database/.test(facts.reason) && facts.reason.includes(database) && facts.reason.includes('backups') && facts.left >= 0 && facts.right <= facts.width, facts);
-        check(`${label}: the launcher hides project creation and download during recovery`, facts.gridHidden && facts.downloadHidden && /recovery mode/.test(facts.intro), facts);
+        check(`${label}: the launcher hides project creation and download during recovery`, facts.gridHidden && facts.downloadHidden && facts.backupNowHidden && /recovery mode/.test(facts.intro), facts);
         check(`${label}: the launcher lists checked dated backups`, facts.wrapVisible && facts.options.length >= 2 && facts.options[0].value === '' && facts.options.slice(1).every(option => /^worlds-(?:before-restore-)?\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.sqlite3$/.test(option.value) && /saved worlds?/.test(option.text)), facts.options);
         check(`${label}: no launcher error appears with the recovery panel`, facts.error === '', facts.error);
         return facts;
@@ -915,6 +922,8 @@ async function main() {
           recoveryHidden: document.getElementById('save-recovery').hidden,
           gridHidden: document.getElementById('launcher-grid').hidden,
           downloadHidden: document.getElementById('save-download').hidden,
+          backupNowHidden: document.getElementById('save-backup-now').hidden,
+          lastCopy: document.getElementById('save-last-copy').textContent,
           selectValue: document.getElementById('save-backup-select').value,
           backupConfirmHidden: document.getElementById('save-backup-restore').hidden,
           fileConfirmHidden: document.getElementById('save-restore').hidden,
@@ -922,7 +931,7 @@ async function main() {
           intro: document.getElementById('save-protection-intro').textContent,
           error: document.getElementById('error').textContent,
         })`);
-        check(`${label}: recovery mode clears after the restore`, facts.recoveryHidden && !facts.gridHidden && !facts.downloadHidden && /Rose copies the saved-worlds database/.test(facts.intro) && facts.selectValue === '' && facts.backupConfirmHidden && facts.fileConfirmHidden && facts.inputValue === '' && facts.error === '', facts);
+        check(`${label}: recovery mode clears after the restore`, facts.recoveryHidden && !facts.gridHidden && !facts.downloadHidden && !facts.backupNowHidden && /^Last copy: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(facts.lastCopy) && /Rose copies the saved-worlds database/.test(facts.intro) && facts.selectValue === '' && facts.backupConfirmHidden && facts.fileConfirmHidden && facts.inputValue === '' && facts.error === '', facts);
         return facts;
       };
 

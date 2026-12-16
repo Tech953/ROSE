@@ -1,4 +1,6 @@
 """Rose save protection: startup copies, damage checks, download and restore."""
+import contextlib
+import io
 import ipaddress
 import json
 import os
@@ -121,6 +123,218 @@ class SaveGuardStorageTests(unittest.TestCase):
 
     def test_memory_database_skips_the_startup_copy(self):
         self.assertIsNone(server.start_database(':memory:'))
+
+    def test_timed_backup_makes_a_checked_copy_while_running_and_skips_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            try:
+                server.init_db(str(db))
+                created = self.create_world('timed-copy')
+                path = server.timed_backup()
+                self.assertIsInstance(path, Path)
+                self.assertEqual(path.parent, (Path(tmp) / 'backups').resolve())
+                self.assertRegex(path.name, BACKUP_NAME)
+                self.assertEqual(save_guard.inspect_file(path), 1)
+                connection = sqlite3.connect(str(path))
+                try:
+                    state = json.loads(connection.execute('SELECT state FROM worlds WHERE code=?', (created['code'],)).fetchone()[0])
+                finally:
+                    connection.close()
+                self.assertEqual(state['seed'], 'timed-copy')
+                self.assertIn(path.name, [entry['name'] for entry in save_guard.list_backups(str(db))])
+                before = sorted(item.name for item in (Path(tmp) / 'backups').glob('*.sqlite3'))
+                with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+                    self.assertIsNone(server.timed_backup())
+                self.assertEqual(sorted(item.name for item in (Path(tmp) / 'backups').glob('*.sqlite3')), before)
+                server.DB.close()
+                server.enter_recovery(str(db), 'simulated damage')
+                self.assertIsNone(server.timed_backup())
+            finally:
+                if server.DB is not None:
+                    server.DB.close()
+
+    def test_backup_schedule_waits_for_the_interval_and_stops(self):
+        class Stop:
+            def __init__(self):
+                self.waits = []
+            def wait(self, seconds):
+                self.waits.append(seconds)
+                return len(self.waits) > 2
+        copied = []
+        stop = Stop()
+        with mock.patch.object(server, 'BACKUP_SECONDS', 123):
+            server.run_backups(stop, lambda: copied.append(1))
+        self.assertEqual(stop.waits, [123, 123, 123])
+        self.assertEqual(len(copied), 2)
+        with mock.patch.object(server, 'BACKUP_SECONDS', 0):
+            server.run_backups(stop, lambda: copied.append(2))
+        self.assertEqual(stop.waits, [123, 123, 123])
+        self.assertEqual(len(copied), 2)
+
+    def test_timed_worker_makes_repeated_copies_and_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            try:
+                server.init_db(str(db))
+                self.create_world('timed-worker')
+                stop = threading.Event()
+                with mock.patch.object(server, 'BACKUP_SECONDS', 0.05):
+                    worker = threading.Thread(target=server.run_backups, kwargs={'stop': stop}, daemon=True)
+                    worker.start()
+                    deadline = time.time() + 5
+                    while time.time() < deadline and len(list((Path(tmp) / 'backups').glob('*.sqlite3'))) < 2:
+                        time.sleep(0.02)
+                    stop.set()
+                    worker.join(2)
+                self.assertFalse(worker.is_alive())
+                copies = sorted((Path(tmp) / 'backups').glob('*.sqlite3'))
+                self.assertGreaterEqual(len(copies), 2)
+                self.assertTrue(all(save_guard.inspect_file(copy) == 1 for copy in copies))
+            finally:
+                if server.DB is not None:
+                    server.DB.close()
+
+    def test_clean_stop_copy_makes_a_dated_copy_and_does_not_block_stop_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            try:
+                server.init_db(str(db))
+                self.create_world('clean-stop')
+                copy = server.clean_stop_copy()
+                self.assertIsInstance(copy, Path)
+                self.assertRegex(copy.name, BACKUP_NAME)
+                self.assertEqual(save_guard.inspect_file(copy), 1)
+                before = sorted(item.name for item in (Path(tmp) / 'backups').glob('*.sqlite3'))
+                with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+                    self.assertIsNone(server.clean_stop_copy())
+                self.assertEqual(sorted(item.name for item in (Path(tmp) / 'backups').glob('*.sqlite3')), before)
+                self.assertEqual(list((Path(tmp) / 'backups').glob('.*.tmp')), [])
+            finally:
+                if server.DB is not None:
+                    server.DB.close()
+
+    def test_main_makes_a_clean_stop_copy_and_starts_the_backup_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            server.init_db(str(db))
+            self.create_world('main-clean-stop')
+            server.DB.close()
+            server.DB = None
+            started = []
+            original = server.run_backups
+            def watched(*args, **kwargs):
+                started.append(True)
+                return original(*args, **kwargs)
+            class FakeServer:
+                def __init__(self, address, handler):
+                    self.server_port = 0
+                def serve_forever(self):
+                    deadline = time.time() + 5
+                    while not started and time.time() < deadline:
+                        time.sleep(0.01)
+                    raise KeyboardInterrupt()
+                def server_close(self):
+                    pass
+            output = io.StringIO()
+            try:
+                with mock.patch.object(server, 'ThreadingHTTPServer', FakeServer), \
+                     mock.patch.object(server, 'run_backups', side_effect=watched), \
+                     mock.patch.object(sys, 'argv', ['server.py', '--db', str(db), '--no-browser', '--port', '0']), \
+                     mock.patch.object(server.signal, 'signal'), \
+                     contextlib.redirect_stdout(output):
+                    server.main()
+                self.assertTrue(started, 'main starts the timed backup worker')
+                self.assertTrue(server.STOP.is_set())
+                copies = sorted((Path(tmp) / 'backups').glob('*.sqlite3'))
+                self.assertEqual(len(copies), 2)
+                self.assertTrue(all(save_guard.inspect_file(copy) == 1 for copy in copies))
+                text = output.getvalue()
+                self.assertIn('Save copy:', text)
+                self.assertIn('Clean-stop save copy:', text)
+                self.assertNotIn('Traceback', text)
+            finally:
+                server.STOP.clear()
+                if server.DB is not None:
+                    try:
+                        server.DB.close()
+                    except sqlite3.Error:
+                        pass
+                server.DB = None
+
+    def test_copies_refuse_low_disk_space_without_leaving_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            make_db(db, [('ONE23456', saved_world('ONE23456'))])
+            connection = sqlite3.connect(str(db))
+            try:
+                with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+                    for action in (
+                        lambda: save_guard.copy_connection(connection, str(db)),
+                        lambda: save_guard.copy_file(str(db)),
+                        lambda: save_guard.snapshot_bytes(connection, str(db)),
+                    ):
+                        with self.assertRaises(save_guard.SpaceError) as raised:
+                            action()
+                        self.assertIn('Not enough free disk space', str(raised.exception))
+                self.assertFalse((root / 'backups').exists())
+                self.assertEqual(list(root.glob('.rose-*')), [])
+                needed = db.stat().st_size + save_guard.FREE_SPACE_MARGIN
+                with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=needed)):
+                    copy = save_guard.copy_connection(connection, str(db))
+                self.assertTrue(copy.is_file())
+                self.assertEqual(save_guard.inspect_file(copy), 1)
+            finally:
+                connection.close()
+
+    def test_backup_cap_removes_oldest_copies_and_keeps_other_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            make_db(db, [])
+            backups = root / 'backups'
+            backups.mkdir()
+            names = [
+                'worlds-2026-12-15-090000.sqlite3',
+                'worlds-2026-12-15-100000.sqlite3',
+                'worlds-2026-12-15-100000-2.sqlite3',
+                'worlds-before-restore-2026-12-15-110000.sqlite3',
+                'worlds-2026-12-15-120000.sqlite3',
+            ]
+            for name in names:
+                (backups / name).write_bytes(b'copy')
+            (backups / 'notes.sqlite3').write_bytes(b'keep')
+            (backups / 'worlds-2026-12-15-130000.sqlite3.tmp').write_bytes(b'keep')
+            removed = save_guard.prune_backups(str(db), keep=3)
+            self.assertEqual([path.name for path in removed], [
+                'worlds-2026-12-15-090000.sqlite3',
+                'worlds-2026-12-15-100000.sqlite3',
+            ])
+            self.assertEqual(sorted(path.name for path in backups.iterdir()), [
+                'notes.sqlite3',
+                'worlds-2026-12-15-100000-2.sqlite3',
+                'worlds-2026-12-15-120000.sqlite3',
+                'worlds-2026-12-15-130000.sqlite3.tmp',
+                'worlds-before-restore-2026-12-15-110000.sqlite3',
+            ])
+            with self.assertRaises(ValueError):
+                save_guard.prune_backups(str(db), keep=0)
+
+    def test_new_copies_remove_copies_beyond_the_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'worlds.sqlite3'
+            make_db(db, [('ONE23456', saved_world('ONE23456'))])
+            connection = sqlite3.connect(str(db))
+            try:
+                with mock.patch.object(save_guard, 'MAX_BACKUPS', 2):
+                    copies = [save_guard.copy_connection(connection, str(db), moment=1700000000 + step) for step in range(3)]
+            finally:
+                connection.close()
+            kept = sorted(path.name for path in (Path(tmp) / 'backups').glob('*.sqlite3'))
+            self.assertEqual(len(kept), 2)
+            self.assertNotIn(copies[0].name, kept)
+            self.assertIn(copies[1].name, kept)
+            self.assertIn(copies[2].name, kept)
 
     def test_start_database_or_recover_opens_damaged_database_in_recovery_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -616,6 +830,9 @@ class SaveGuardHTTPTests(unittest.TestCase):
             status = json.load(response)
         self.assertFalse(status['recovery'])
         self.assertEqual(status['error'], '')
+        self.assertEqual(status['last_copy'], '2026-12-15 10:10:11')
+        self.assertEqual(status['max_backups'], save_guard.MAX_BACKUPS)
+        self.assertEqual(status['backup_minutes'], server.BACKUP_SECONDS // 60)
         self.assertEqual([entry['name'] for entry in status['backups']], [
             'worlds-before-restore-2026-12-15-101011.sqlite3',
             'worlds-2026-12-15-100000-2.sqlite3',
@@ -645,6 +862,78 @@ class SaveGuardHTTPTests(unittest.TestCase):
                                          headers={'Content-Type': 'application/json'}, method='POST')
         with OPENER.open(request, timeout=5) as response:
             self.assertEqual(json.load(response)['revision'], original['revision'])
+
+    def test_backup_now_makes_a_copy_reports_last_copy_and_refuses_bad_requests(self):
+        created = self.create('Host', 'manual-copy')
+        with self.send('GET', self.base + '/save-status') as response:
+            initial = json.load(response)
+        self.assertEqual(initial['backups'], [])
+        self.assertEqual(initial['last_copy'], '')
+        with self.send('POST', self.base + '/save-backup', b'{}', {'Content-Type': 'application/json'}) as response:
+            self.assertEqual(response.status, 200)
+            result = json.load(response)
+        self.assertTrue(result['backed_up'])
+        self.assertRegex(result['name'], BACKUP_NAME)
+        self.assertEqual(result['worlds'], 1)
+        expected = save_guard.backup_time_text(result['name'])
+        self.assertEqual(result['last_copy'], expected)
+        copy = self.dir / 'backups' / result['name']
+        self.assertTrue(copy.is_file())
+        self.assertEqual(save_guard.inspect_file(copy), 1)
+        with self.send('GET', self.base + '/save-status') as response:
+            status = json.load(response)
+        self.assertEqual(status['last_copy'], expected)
+        self.assertEqual([entry['name'] for entry in status['backups']], [result['name']])
+        with server.LOCK:
+            server.request(dict(code=created['code'], token=created['token'], op='join', name='Guest', build='Artisan'))
+        self.create('Other', 'second-world')
+        with self.send('POST', self.base + '/save-backup', b'{}', {'Content-Type': 'application/json'}) as response:
+            second = json.load(response)
+        self.assertEqual(second['worlds'], 2)
+        self.assertNotEqual(second['name'], result['name'])
+        self.assertEqual(save_guard.inspect_file(self.dir / 'backups' / second['name']), 2)
+        before = sorted(path.name for path in (self.dir / 'backups').glob('*.sqlite3'))
+        with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+            code, body = self.refused('POST', self.base + '/save-backup', b'{}', {'Content-Type': 'application/json'})
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+            code, body = self.refused('GET', self.base + '/save-copy')
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+        self.assertEqual(sorted(path.name for path in (self.dir / 'backups').glob('*.sqlite3')), before)
+        self.assertEqual(list(self.dir.glob('.rose-*')), [])
+        code, body = self.refused('POST', self.base + '/save-backup', b'{}', {'Content-Type': 'text/plain'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('BACK UP NOW', body['error'])
+        code, body = self.refused('POST', self.base + '/save-backup', b'[]', {'Content-Type': 'application/json'})
+        self.assertEqual(code, 400, body)
+        code, body = self.refused('POST', self.base + '/save-backup', b'{}',
+                                  {'Content-Type': 'application/json', 'Origin': 'http://other.example'})
+        self.assertEqual(code, 400, body)
+        self.assertIn('Cross-origin actions are not accepted.', body['error'])
+        self.assertEqual(save_guard.inspect_file(self.db), 2)
+
+    def test_restore_refuses_when_free_space_is_too_low(self):
+        created = self.create('Host', 'low-space-restore')
+        before = self.state(created)
+        good, _ = self.download()
+        backups = self.dir / 'backups'
+        backups.mkdir()
+        backup = backups / 'worlds-2026-12-15-100000.sqlite3'
+        backup.write_bytes(good)
+        with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+            code, body = self.refused('POST', self.base + '/save-restore', good, {'Content-Type': CONTENT_TYPE})
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+            code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                      json.dumps({'name': backup.name}).encode(),
+                                      {'Content-Type': 'application/json'})
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+        self.assertEqual(self.state(created)['revision'], before['revision'])
+        self.assertEqual(save_guard.inspect_file(self.db), 1)
+        self.assertEqual(list(self.dir.glob('.rose-restore-*')), [])
+        self.assertEqual([path.name for path in backups.iterdir()], [backup.name])
 
     def test_dated_backup_restore_refuses_bad_names_and_requests(self):
         created = self.create()
@@ -699,6 +988,10 @@ class SaveGuardHTTPTests(unittest.TestCase):
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
             code, body = self.refused('GET', origin + '/save-status')
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            code, body = self.refused('POST', origin + '/save-backup', b'{}',
+                                      {'Content-Type': 'application/json', 'Origin': origin})
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
             code, body = self.refused('POST', origin + '/save-restore-backup',
@@ -849,11 +1142,15 @@ class SaveGuardRecoveryHTTPTests(unittest.TestCase):
             'worlds-2026-12-15-100000.sqlite3',
         ])
         self.assertEqual([entry['worlds'] for entry in status['backups']], [2, 1])
+        self.assertEqual(status['last_copy'], '2026-12-15 11:00:00')
         payload = json.dumps({'op': 'create', 'name': 'Host', 'build': 'Surveyor'}).encode()
         code, body = self.refused('POST', self.base + '/api', payload, {'Content-Type': 'application/json'})
         self.assertEqual(code, 503, body)
         self.assertIn('recovery mode', body['error'])
         code, body = self.refused('GET', self.base + '/save-copy')
+        self.assertEqual(code, 503, body)
+        self.assertIn('recovery mode', body['error'])
+        code, body = self.refused('POST', self.base + '/save-backup', b'{}', {'Content-Type': 'application/json'})
         self.assertEqual(code, 503, body)
         self.assertIn('recovery mode', body['error'])
         self.assertEqual(Path(self.db).read_bytes(), self.damaged)
@@ -886,6 +1183,22 @@ class SaveGuardRecoveryHTTPTests(unittest.TestCase):
             created = server.request(dict(op='create', name='Host', build='Surveyor', seed='recovered', layout='legacy'))
         self.assertRegex(created['code'], r'^[A-Z2-9]{8}$')
         self.assertEqual(save_guard.inspect_file(self.db), 3)
+
+    def test_restore_refuses_when_free_space_is_too_low_in_recovery(self):
+        before = sorted(path.name for path in self.backups.iterdir())
+        with mock.patch.object(save_guard.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+            code, body = self.refused('POST', self.base + '/save-restore', self.good, {'Content-Type': CONTENT_TYPE})
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+            code, body = self.refused('POST', self.base + '/save-restore-backup',
+                                      json.dumps({'name': 'worlds-2026-12-15-100000.sqlite3'}).encode(),
+                                      {'Content-Type': 'application/json'})
+            self.assertEqual(code, 507, body)
+            self.assertIn('Not enough free disk space', body['error'])
+        self.assertEqual(Path(self.db).read_bytes(), self.damaged)
+        self.assertIsNotNone(server.RECOVERY)
+        self.assertEqual(list(self.dir.glob('.rose-*')), [])
+        self.assertEqual(sorted(path.name for path in self.backups.iterdir()), before)
 
     def test_uploaded_save_copy_recovers_host(self):
         with self.send('POST', self.base + '/save-restore', self.good, {'Content-Type': CONTENT_TYPE}) as response:
@@ -943,6 +1256,10 @@ class SaveGuardRecoveryHTTPTests(unittest.TestCase):
                 failures.append(f'{address}: host unreachable: {exc}')
                 continue
             code, body = self.refused('GET', origin + '/save-status')
+            self.assertEqual(code, 403, f'{address}: {body!r}')
+            self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
+            code, body = self.refused('POST', origin + '/save-backup', b'{}',
+                                      {'Content-Type': 'application/json', 'Origin': origin})
             self.assertEqual(code, 403, f'{address}: {body!r}')
             self.assertEqual(body['error'], save_guard.SAME_COMPUTER)
             code, body = self.refused('POST', origin + '/save-restore-backup',
