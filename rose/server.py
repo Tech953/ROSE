@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ROSE server: shared room authority, persistence, timed ecological pulses."""
 import argparse
+from collections import OrderedDict
 import copy
 import json
 import logging
@@ -38,6 +39,9 @@ LORE_PACK=None
 RECOVERY=None
 NARRATOR=Narrator()
 ACTIVE={}
+STATE_CACHE=OrderedDict()
+STATE_CACHE_ROOMS=8
+STATE_CACHE_BYTES=64*1024*1024
 PULSE_SECONDS=30
 BACKUP_SECONDS=30*60
 STOP=threading.Event()
@@ -54,11 +58,11 @@ def init_db(path,require_table=False):
             try:connection.close()
             except sqlite3.Error:pass
         raise save_guard.SaveError(save_guard.startup_message(path,str(exc))) from exc
-    DB=connection;DB_PATH=path;LORE_PACK=lore_pack.folder(path);RECOVERY=None
+    DB=connection;DB_PATH=path;LORE_PACK=lore_pack.folder(path);RECOVERY=None;STATE_CACHE.clear()
 def enter_recovery(path,message):
     """Keep the host available in recovery mode when the database cannot be opened."""
     global DB,DB_PATH,LORE_PACK,RECOVERY
-    DB=None;DB_PATH=str(path);LORE_PACK=lore_pack.folder(str(path));RECOVERY=message
+    DB=None;DB_PATH=str(path);LORE_PACK=lore_pack.folder(str(path));RECOVERY=message;STATE_CACHE.clear()
 def database_exists(path):
     return str(path)!=':memory:' and Path(path).exists()
 def start_database(path):
@@ -143,7 +147,7 @@ def restore_database(raw):
         if source is not None:source.close()
         try:temp.unlink()
         except OSError:pass
-    ACTIVE.clear()
+    ACTIVE.clear();STATE_CACHE.clear()
     return dict(restored=True,worlds=count,safety_copy=safety.name)
 def recover_database(raw):
     """Replace a damaged database from a checked save copy and open it without a restart."""
@@ -206,20 +210,25 @@ def recover_database(raw):
         try:temp.unlink()
         except OSError:pass
     RECOVERY=None
-    ACTIVE.clear()
+    ACTIVE.clear();STATE_CACHE.clear()
     return dict(restored=True,worlds=count,safety_copy=safety.name if safety else None)
 def save(w):
     encoded=json.dumps(w)
     with DB:
         DB.execute('INSERT OR REPLACE INTO worlds VALUES (?,?)',(w['code'],encoded))
-def fetch(code):
+    STATE_CACHE.pop(w['code'],None)
+def fetch_row(code):
     row=DB.execute('SELECT state FROM worlds WHERE code=?',(code,)).fetchone()
     world.require(row is not None,'World not found. Check the room code and host address.')
-    w=json.loads(row[0]);world.require(w.get('game')=='Rose' and w.get('engine_schema')==1,'This is not a Rose engine save. Use a separate Rose database.');adventure.init(w)
+    return row[0]
+def decode_world(text):
+    w=json.loads(text);world.require(w.get('game')=='Rose' and w.get('engine_schema')==1,'This is not a Rose engine save. Use a separate Rose database.');adventure.init(w)
     for c in w['cells'].values():c.setdefault('fauna',3)
     companions.ensure_world(w)
     tactical.settle(w)
     return w
+def fetch(code):
+    return decode_world(fetch_row(code))
 def identify(w,token):
     world.require(isinstance(token,str),'Invalid session.')
     p=next((p for p in w['players'] if secrets.compare_digest(p['token'],token)),None)
@@ -229,6 +238,32 @@ def get_state(w,p):
     s=world.snapshot(w,p);s['narrator_enabled']=bool(NARRATOR.url);s['pulse_seconds']=PULSE_SECONDS
     s['clock_error']=ACTIVE.get(w['code'],{}).get('clock_error','')
     return s
+def state_room(code):
+    """Keep the decoded saved world and seat replies for read-only state polls."""
+    entry=STATE_CACHE.get(code)
+    if entry is not None:
+        STATE_CACHE.move_to_end(code);return entry
+    raw=fetch_row(code);w=decode_world(raw)
+    entry=dict(world=w,bytes=len(raw),states={});STATE_CACHE[code]=entry
+    total=sum(item['bytes'] for item in STATE_CACHE.values())
+    while STATE_CACHE and (len(STATE_CACHE)>STATE_CACHE_ROOMS or total>STATE_CACHE_BYTES):
+        _,removed=STATE_CACHE.popitem(last=False);total-=removed['bytes']
+    return entry
+def state_view(w,p):
+    view=dict(w);view['cells']=dict(w['cells']);key=world.key(*p['pos'])
+    if key in view['cells']:view['cells'][key]=copy.deepcopy(view['cells'][key])
+    view['players']=copy.deepcopy(w.get('players',[]));view['actors']=copy.deepcopy(w.get('actors',[]))
+    view['journal']=list(w.get('journal',[]));view['reputation']=dict(w.get('reputation',{}))
+    for field in ('residents','businesses','substrate'):
+        if field in w:view[field]=copy.deepcopy(w[field])
+    return view
+def cached_state(code,entry,p):
+    key=(p['id'],bool(NARRATOR.url),PULSE_SECONDS,ACTIVE.get(code,{}).get('clock_error',''))
+    encoded=entry['states'].get(key)
+    if encoded is None:
+        view=state_view(entry['world'],p);player=next(a for a in view['players'] if a['id']==p['id'])
+        encoded=json.dumps(get_state(view,player));entry['states'][key]=encoded
+    return json.loads(encoded)
 
 def request(d):
     op=d.get('op');code=str(d.get('code','')).upper().strip()
@@ -247,6 +282,11 @@ def request(d):
             if not DB.execute('SELECT 1 FROM worlds WHERE code=?',(code,)).fetchone():break
         w['code']=code;save(w);ACTIVE[code]=dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS)
         return dict(code=code,id=p['id'],token=p['token'])
+    if op=='state':
+        entry=state_room(code);w=entry['world'];p=identify(w,d.get('token'))
+        ACTIVE.setdefault(code,dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS))['seen']=time.monotonic()
+        ACTIVE[code]['traveling']=any(a.get('overworld',{}).get('status')=='traveling' for a in w['players'])
+        return cached_state(code,entry,p)
     w=fetch(code)
     if op=='join':
         p=world.add_player(w,d.get('name'),d.get('build'),d.get('character'));w['revision']+=1;world.emit(w,p['name']+' joins the field station.','story');save(w)
@@ -256,8 +296,6 @@ def request(d):
     p=identify(w,d.get('token'))
     ACTIVE.setdefault(code,dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS))['seen']=time.monotonic()
     ACTIVE[code]['traveling']=any(a.get('overworld',{}).get('status')=='traveling' for a in w['players'])
-    if op=='state':
-        return get_state(w,p)
     if op=='engine_export':
         return engine.blueprint(w)
     if op=='particle_export':
