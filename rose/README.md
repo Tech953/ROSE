@@ -84,7 +84,7 @@ The new-world panel also carries **project creation templates**. Five starter pr
 
 The Scene Objects and destination selectors support keyboard operation. Focus the canvas to use **1/2/3** for cursor modes, **F** for selected actions, and **W/E/D/X/Z/A** or arrows for six-direction movement. Right-click cycles modes; Shift reveals objects. Prop fading, grid, network and CRT scanlines have individual toggles. The field's **Motion** selector follows System, Full or Reduced preferences. Audio starts muted and can be enabled explicitly.
 
-Live refresh preserves open NPC records, pending task/supply choices and keyboard focus. Unchanged destination menus retain their options. Controls explain missing turn/AP, range, equipment or approach prerequisites; the server still validates every submitted action. Vital meters state whether higher or lower is better and label critical care needs. Invalid imports retain your prior character draft.
+State polls are read-only and do not save the world. Live refresh preserves open NPC records, pending task/supply choices and keyboard focus. Unchanged destination menus retain their options. Controls explain missing turn/AP, range, equipment or approach prerequisites; the server still validates every submitted action. Vital meters state whether higher or lower is better and label critical care needs. Invalid imports retain your prior character draft.
 
 ## World map and local entry
 

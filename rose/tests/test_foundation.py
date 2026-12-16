@@ -91,6 +91,18 @@ class ServerTests(unittest.TestCase):
         before=self.call('state');s.DB.close();s.init_db(self.db);after=self.call('state');self.assertEqual(before,after)
         with self.assertRaises(ValueError):self.call('act',intent={'action':'move','target':'teleport'})
         self.assertEqual(after,self.call('state'))
+    def test_state_polls_leave_the_database_unchanged(self):
+        self.call('start')
+        with patch('world.secrets.randbelow',return_value=19):self.call('act',text='plant a seed')
+        before=self.call('state')
+        path=Path(self.db);raw=path.read_bytes();stamp=path.stat().st_mtime_ns
+        row=s.DB.execute('SELECT state FROM worlds WHERE code=?',(self.host['code'],)).fetchone()[0]
+        for _ in range(3):
+            with s.LOCK:polled=s.request(dict(**self.host,op='state'))
+            self.assertEqual(polled,before)
+        self.assertEqual(path.read_bytes(),raw)
+        self.assertEqual(path.stat().st_mtime_ns,stamp)
+        self.assertEqual(s.DB.execute('SELECT state FROM worlds WHERE code=?',(self.host['code'],)).fetchone()[0],row)
     def test_host_pause_and_stale_revision(self):
         g=self.call('join',name='Guest',build='Artisan')
         with self.assertRaises(ValueError):self.call('start',g)

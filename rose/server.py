@@ -257,7 +257,7 @@ def request(d):
     ACTIVE.setdefault(code,dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS))['seen']=time.monotonic()
     ACTIVE[code]['traveling']=any(a.get('overworld',{}).get('status')=='traveling' for a in w['players'])
     if op=='state':
-        result=get_state(w,p);save(w);return result
+        return get_state(w,p)
     if op=='engine_export':
         return engine.blueprint(w)
     if op=='particle_export':
