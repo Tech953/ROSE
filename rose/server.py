@@ -258,12 +258,21 @@ def state_view(w,p):
         if field in w:view[field]=copy.deepcopy(w[field])
     return view
 def cached_state(code,entry,p):
+    """Return cached UTF-8 reply bytes for a seat, encoding once on a miss."""
     key=(p['id'],bool(NARRATOR.url),PULSE_SECONDS,ACTIVE.get(code,{}).get('clock_error',''))
-    encoded=entry['states'].get(key)
-    if encoded is None:
+    reply=entry['states'].get(key)
+    if reply is None:
         view=state_view(entry['world'],p);player=next(a for a in view['players'] if a['id']==p['id'])
-        encoded=json.dumps(get_state(view,player));entry['states'][key]=encoded
-    return json.loads(encoded)
+        reply=json.dumps(get_state(view,player)).encode();entry['states'][key]=reply
+    return reply
+def state_poll(d,encoded=False):
+    """Return a state snapshot as cached reply bytes or as a fresh dictionary."""
+    code=str(d.get('code','')).upper().strip()
+    entry=state_room(code);w=entry['world'];p=identify(w,d.get('token'))
+    ACTIVE.setdefault(code,dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS))['seen']=time.monotonic()
+    ACTIVE[code]['traveling']=any(a.get('overworld',{}).get('status')=='traveling' for a in w['players'])
+    reply=cached_state(code,entry,p)
+    return reply if encoded else json.loads(reply)
 
 def request(d):
     op=d.get('op');code=str(d.get('code','')).upper().strip()
@@ -282,11 +291,7 @@ def request(d):
             if not DB.execute('SELECT 1 FROM worlds WHERE code=?',(code,)).fetchone():break
         w['code']=code;save(w);ACTIVE[code]=dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS)
         return dict(code=code,id=p['id'],token=p['token'])
-    if op=='state':
-        entry=state_room(code);w=entry['world'];p=identify(w,d.get('token'))
-        ACTIVE.setdefault(code,dict(seen=time.monotonic(),next=time.monotonic()+PULSE_SECONDS))['seen']=time.monotonic()
-        ACTIVE[code]['traveling']=any(a.get('overworld',{}).get('status')=='traveling' for a in w['players'])
-        return cached_state(code,entry,p)
+    if op=='state':return state_poll(d)
     w=fetch(code)
     if op=='join':
         p=world.add_player(w,d.get('name'),d.get('build'),d.get('character'));w['revision']+=1;world.emit(w,p['name']+' joins the field station.','story');save(w)
@@ -684,7 +689,9 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get('Content-Length','0'));world.require(0<n<=196608,'Request must be at most 192 KiB.');self.connection.settimeout(10)
             d=json.loads(self.rfile.read(n));world.require(isinstance(d,dict),'JSON object required.')
             world.require(d.get('op')=='particle_import' or n<=65536,'Ordinary requests must be at most 64 KiB.')
-            with LOCK:result=request(d)
+            with LOCK:
+                result=state_poll(d,True) if d.get('op')=='state' else request(d)
+            # State polls use cached reply bytes directly; other results are encoded once in reply().
             # Generation is intentionally outside the state lock; it has no write privileges.
             if isinstance(result,tuple):
                 kind,payload=result

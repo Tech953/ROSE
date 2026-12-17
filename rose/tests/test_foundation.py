@@ -152,6 +152,24 @@ class ServerTests(unittest.TestCase):
             with patch.object(s,'STATE_CACHE_BYTES',1):
                 self.assertEqual(s.request(dict(**self.host,op='state'))['code'],self.host['code'])
                 self.assertEqual(s.STATE_CACHE,{})
+    def test_warm_http_state_poll_sends_cached_bytes_without_json_work(self):
+        http=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler);thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+        url=f'http://127.0.0.1:{http.server_port}/api';payload=json.dumps(dict(**self.host,op='state')).encode()
+        def post():
+            with urlopen(Request(url,data=payload,headers={'Content-Type':'application/json'}),timeout=5) as response:return response.status,response.read()
+        try:
+            status,warm=post();self.assertEqual(status,200)
+            entry=s.STATE_CACHE[self.host['code']];self.assertEqual(list(entry['states'].values()),[warm])
+            calls=dict(loads=0,dumps=0);real_loads=s.json.loads;real_dumps=s.json.dumps
+            def loads(text):calls['loads']+=1;return real_loads(text)
+            def dumps(*args,**kwargs):calls['dumps']+=1;return real_dumps(*args,**kwargs)
+            with patch.object(s.json,'loads',side_effect=loads),patch.object(s.json,'dumps',side_effect=dumps):
+                status,body=post()
+            self.assertEqual(status,200);self.assertEqual(body,warm);self.assertEqual(calls,dict(loads=1,dumps=0))
+            with s.LOCK:
+                self.assertEqual(s.request(dict(**self.host,op='state')),json.loads(warm))
+                self.assertEqual(s.state_poll(dict(**self.host,op='state'),True),warm)
+        finally:http.shutdown();http.server_close();thread.join()
     def test_host_pause_and_stale_revision(self):
         g=self.call('join',name='Guest',build='Artisan')
         with self.assertRaises(ValueError):self.call('start',g)
