@@ -35,7 +35,7 @@ class Element{
 }
 function hydrate(n){if(typeof n==='string')return n;const e=new Element(n.tag,n.attrs);e.append(...n.children.map(hydrate));return e;}
 async function main(){
- const host=spawn(process.env.PYTHON||'python3',['-u','-c',"import server; from http.server import ThreadingHTTPServer; server.init_db(':memory:'); h=ThreadingHTTPServer(('127.0.0.1',0),server.Handler); print(h.server_port,flush=True); h.serve_forever()"],{cwd:root,stdio:['ignore','pipe','pipe']});
+ const host=spawn(process.env.PYTHON||'python3',['-u','-c',"import server; server.init_db(':memory:'); h=server.RoseHTTPServer(('127.0.0.1',0),server.Handler); print(h.server_port,flush=True); h.serve_forever()"],{cwd:root,stdio:['ignore','pipe','pipe']});
  let stderr='';host.stderr.on('data',d=>stderr+=d);
  try{
   const port=await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(Error('Host startup timed out: '+stderr)),10000);host.stdout.on('data',d=>{output+=d;const m=output.match(/^(\d+)\n/);if(m){clearTimeout(timer);resolve(Number(m[1]));}});host.on('error',reject);});

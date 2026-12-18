@@ -237,7 +237,7 @@ class SaveGuardStorageTests(unittest.TestCase):
                     pass
             output = io.StringIO()
             try:
-                with mock.patch.object(server, 'ThreadingHTTPServer', FakeServer), \
+                with mock.patch.object(server, 'RoseHTTPServer', FakeServer), \
                      mock.patch.object(server, 'run_backups', side_effect=watched), \
                      mock.patch.object(sys, 'argv', ['server.py', '--db', str(db), '--no-browser', '--port', '0']), \
                      mock.patch.object(server.signal, 'signal'), \

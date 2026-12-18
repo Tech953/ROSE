@@ -46,6 +46,10 @@ PULSE_SECONDS=30
 BACKUP_SECONDS=30*60
 STOP=threading.Event()
 
+class RoseHTTPServer(ThreadingHTTPServer):
+    """Use a larger listen queue so a browser reload can fetch assets in parallel."""
+    request_queue_size=64
+
 def init_db(path,require_table=False):
     global DB,LORE_PACK,DB_PATH,RECOVERY
     connection=None
@@ -717,7 +721,7 @@ def main():
     try:startup_copy,recovery=start_database_or_recover(str(db))
     except save_guard.SaveError as exc:raise SystemExit(str(exc)) from None
     except (OSError,sqlite3.Error) as exc:raise SystemExit(f'Rose could not write its startup save copy beside {db}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from None
-    try:http=ThreadingHTTPServer((args.host,args.port),Handler)
+    try:http=RoseHTTPServer((args.host,args.port),Handler)
     except OSError as exc:raise SystemExit(f'Cannot open port {args.port}: {exc}. Try --port 8777.')
     lines=[f'ROSE {world.VERSION}']
     if recovery:lines.append(recovery)

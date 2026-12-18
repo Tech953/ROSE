@@ -152,6 +152,9 @@ class ServerTests(unittest.TestCase):
             with patch.object(s,'STATE_CACHE_BYTES',1):
                 self.assertEqual(s.request(dict(**self.host,op='state'))['code'],self.host['code'])
                 self.assertEqual(s.STATE_CACHE,{})
+    def test_host_uses_a_larger_listen_queue(self):
+        self.assertTrue(issubclass(s.RoseHTTPServer,s.ThreadingHTTPServer))
+        self.assertEqual(s.RoseHTTPServer.request_queue_size,64)
     def test_warm_http_state_poll_sends_cached_bytes_without_json_work(self):
         http=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler);thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
         url=f'http://127.0.0.1:{http.server_port}/api';payload=json.dumps(dict(**self.host,op='state')).encode()

@@ -12,7 +12,7 @@ sys.path.insert(0,str(ROOT))
 import server
 import biomes
 
-http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
+http=server.RoseHTTPServer(('127.0.0.1',0),server.Handler)
 worker=threading.Thread(target=http.serve_forever,daemon=True)
 worker.start()
 base=f'http://127.0.0.1:{http.server_address[1]}'
