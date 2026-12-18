@@ -516,6 +516,68 @@ class SaveGuardStorageTests(unittest.TestCase):
             self.assertEqual(save_guard.archive_database_bytes(safety[0]), damaged)
             self.assertEqual(list(root.glob('.rose-*')), [])
 
+    def test_recovery_count_mismatch_rolls_back_damaged_bytes_sidecars_and_lore_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            damaged = b'damaged bytes' * 50
+            db.write_bytes(damaged)
+            kept_lore = add_lore(lore_pack.folder(db), 'Host note', 'Keep this note.', image=True)
+            journal = Path(str(db) + '-journal')
+            journal.write_bytes(b'journal bytes')
+            good = root / 'good.sqlite3'
+            make_db(good, [('ONE23456', saved_world('ONE23456'))])
+            server.enter_recovery(str(db), 'damaged')
+            real_init = server.init_db
+            def open_then_clear(path):
+                real_init(path)
+                server.DB.execute('DELETE FROM worlds')
+                server.DB.commit()
+            with mock.patch.object(server, 'init_db', side_effect=open_then_clear):
+                with self.assertRaises(save_guard.SaveError) as raised:
+                    with server.LOCK:
+                        server.recover_database(archive_bytes(good))
+            self.assertIn('did not match', str(raised.exception))
+            self.assertEqual(db.read_bytes(), damaged)
+            self.assertEqual(journal.read_bytes(), b'journal bytes')
+            self.assertEqual(lore_pack.read(lore_pack.folder(db))['entries'], [kept_lore])
+            self.assertEqual((lore_pack.folder(db) / 'images' / kept_lore['image']['file']).read_bytes(), JPEG)
+            self.assertEqual(server.RECOVERY, 'damaged')
+            self.assertIsNone(server.DB)
+            safety = list((root / 'backups').glob('worlds-before-restore-*.rose-save'))
+            self.assertEqual(len(safety), 1)
+            self.assertEqual(save_guard.archive_database_bytes(safety[0]), damaged)
+            self.assertEqual(list(root.glob('.rose-*')), [])
+
+    def test_recovery_rollback_failure_names_safety_copy_and_restores_lore_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'worlds.sqlite3'
+            damaged = b'damaged bytes' * 50
+            db.write_bytes(damaged)
+            kept_lore = add_lore(lore_pack.folder(db), 'Host note', 'Keep this note.', image=True)
+            journal = Path(str(db) + '-journal')
+            journal.write_bytes(b'journal bytes')
+            good = root / 'good.sqlite3'
+            make_db(good, [('ONE23456', saved_world('ONE23456'))])
+            server.enter_recovery(str(db), 'damaged')
+            with mock.patch.object(server, 'init_db', side_effect=save_guard.SaveError('simulated open failure')), \
+                 mock.patch.object(save_guard, 'archive_database_bytes', side_effect=OSError('disk failure')):
+                with self.assertRaises(RuntimeError) as raised:
+                    with server.LOCK:
+                        server.recover_database(archive_bytes(good))
+            self.assertIn('damaged file could not be put back automatically', str(raised.exception))
+            self.assertRegex(str(raised.exception), r'Restore worlds-before-restore-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.rose-save from the backups folder')
+            self.assertEqual(journal.read_bytes(), b'journal bytes')
+            self.assertEqual(lore_pack.read(lore_pack.folder(db))['entries'], [kept_lore])
+            self.assertEqual((lore_pack.folder(db) / 'images' / kept_lore['image']['file']).read_bytes(), JPEG)
+            self.assertEqual(server.RECOVERY, 'damaged')
+            self.assertIsNone(server.DB)
+            safety = list((root / 'backups').glob('worlds-before-restore-*.rose-save'))
+            self.assertEqual(len(safety), 1)
+            self.assertEqual(save_guard.archive_database_bytes(safety[0]), damaged)
+            self.assertEqual(list(root.glob('.rose-*')), [])
+
     def test_dated_copy_and_download_snapshot_include_the_checked_lore_pack(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / 'worlds.sqlite3'
@@ -1275,6 +1337,24 @@ class SaveGuardHTTPTests(unittest.TestCase):
                     server.restore_database(copy)
         self.assertIn('did not match', str(raised.exception))
         self.assertEqual(self.state(created), before)
+        self.assertEqual(lore_pack.read(server.LORE_PACK)['entries'], [prior])
+        self.assertFalse((Path(server.LORE_PACK) / 'images' / target['image']['file']).exists())
+        self.assertEqual(list(self.dir.glob('.rose-lore-*')), [])
+
+    def test_restore_rollback_failure_names_safety_copy_and_restores_lore_pack(self):
+        created = self.create('Host', 'rollback-failure')
+        prior = add_lore(server.LORE_PACK, 'Prior', 'Kept before restore.')
+        target = add_lore(server.LORE_PACK, 'Target', 'Restored then rolled back.', image=True)
+        copy, _ = self.download()
+        with server.LOCK:
+            lore_pack.delete_entry(server.LORE_PACK, target['id'])
+        with mock.patch.object(save_guard, 'inspect_connection', side_effect=[1, 1, 999]), \
+             mock.patch.object(save_guard, 'archive_database_bytes', side_effect=OSError('disk failure')):
+            with self.assertRaises(RuntimeError) as raised:
+                with server.LOCK:
+                    server.restore_database(copy)
+        self.assertIn('prior database could not be put back automatically', str(raised.exception))
+        self.assertRegex(str(raised.exception), r'Restore worlds-before-restore-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.rose-save from the backups folder')
         self.assertEqual(lore_pack.read(server.LORE_PACK)['entries'], [prior])
         self.assertFalse((Path(server.LORE_PACK) / 'images' / target['image']['file']).exists())
         self.assertEqual(list(self.dir.glob('.rose-lore-*')), [])

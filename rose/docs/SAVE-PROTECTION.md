@@ -192,7 +192,7 @@ Under the server's state lock:
 5. On failure, copy the safety copy's database bytes back into the live database, put the prior lore pack folder back when it was swapped, and report the error. On success, delete the prior lore pack folder.
 6. Delete the temporary file and staged folder, and clear the clock activity list.
 
-In both modes a failed rollback names the safety copy to restore, and a recovery-mode rollback puts back the damaged database bytes, the prior lore pack and any moved sidecar files. The recovery-mode write order is in **Recovery mode** above. The download path copies the live database into a temporary file under the same lock, snapshots the checked lore pack, builds and checks the archive, reads its bytes and deletes the temporary file.
+Both `restore_database()` and `recover_database()` in `rose/server.py` run through one `_SaveRestore` transaction class. Two small helpers hold the mode-specific database steps: `_OpenRestore` for the open connection and `_RecoveryRestore` for the damaged file and sidecars. The class's single `rollback()` method owns the put-back of the database, the prior lore pack and any moved sidecar files for both modes. A failed rollback names the safety copy to restore. The recovery-mode write order is in **Recovery mode** above. The download path copies the live database into a temporary file under the same lock, snapshots the checked lore pack, builds and checks the archive, reads its bytes and deletes the temporary file.
 
 ## Tests
 
