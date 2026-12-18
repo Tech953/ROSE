@@ -130,6 +130,44 @@ class LorePackStorageTests(unittest.TestCase):
         database = self.root.parent / 'worlds.sqlite3'
         self.assertEqual(lore_pack.folder(database), self.root.resolve())
 
+    def test_snapshot_returns_checked_record_and_images(self):
+        entry = lore_pack.write_entry(self.root, {
+            'title': 'Gate', 'text': 'A gate.', 'data': base64.b64encode(JPEG).decode('ascii'),
+        })
+        record, images = lore_pack.snapshot(self.root)
+        self.assertEqual(lore_pack.parse_record(record)['entries'], [entry])
+        self.assertEqual(images, {entry['image']['file']: JPEG})
+        self.assertEqual(lore_pack.validate_snapshot(record, images)['entries'], [entry])
+        image = self.root / 'images' / entry['image']['file']
+        tampered = JPEG + b'x'
+        image.write_bytes(tampered)
+        with self.assertRaisesRegex(ValueError, 'recorded size'):
+            lore_pack.snapshot(self.root)
+        with self.assertRaisesRegex(ValueError, 'recorded size'):
+            lore_pack.validate_snapshot(record, {entry['image']['file']: tampered})
+        image.unlink()
+        with self.assertRaisesRegex(ValueError, 'cannot be read'):
+            lore_pack.snapshot(self.root)
+        with self.assertRaisesRegex(ValueError, 'missing from the save copy'):
+            lore_pack.validate_snapshot(record, {})
+        with self.assertRaisesRegex(ValueError, 'unexpected lore image'):
+            lore_pack.validate_snapshot(record, {entry['image']['file']: JPEG, 'img-00000000.jpg': JPEG})
+
+    def test_snapshot_missing_pack_is_empty_and_raw_snapshot_keeps_damage(self):
+        record, images = lore_pack.snapshot(self.root)
+        self.assertEqual(lore_pack.parse_record(record), lore_pack.empty())
+        self.assertEqual(images, {})
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / 'pack.json').write_bytes(b'not json')
+        orphan = self.root / 'images' / 'img-00000000.jpg'
+        orphan.parent.mkdir(parents=True, exist_ok=True)
+        orphan.write_bytes(JPEG)
+        raw_record, raw_images = lore_pack.raw_snapshot(self.root)
+        self.assertEqual(raw_record, b'not json')
+        self.assertEqual(raw_images, {'img-00000000.jpg': JPEG})
+        with self.assertRaises(ValueError):
+            lore_pack.snapshot(self.root)
+
     def test_edit_keeps_id_and_image_and_can_remove_the_jpeg(self):
         entry = lore_pack.write_entry(self.root, {
             'title': 'Old gate',

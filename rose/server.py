@@ -83,8 +83,17 @@ def start_database_or_recover(path):
         return None,str(exc)
     if str(path)==':memory:':return None,None
     try:return save_guard.copy_connection(DB,path),None
+    except save_guard.SpaceError as exc:
+        raise save_guard.SaveError(f'Rose could not write a checked startup save copy beside {path}: {exc}\nKeep the saved worlds file and lore pack and check free disk space and folder permissions, then start Rose again.') from exc
     except save_guard.SaveError as exc:
-        raise save_guard.SaveError(f'Rose could not write a checked startup save copy beside {path}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from exc
+        try:DB.close()
+        except sqlite3.Error:pass
+        message=(f'Rose could not make a checked startup save copy from {path}: {exc}\n'
+                 'The host started in recovery mode and the database and lore pack were not changed. Keep the files. '
+                 f'Open the Rose launcher on this computer to restore a dated backup from {save_guard.backup_folder(path)} '
+                 'or a save copy you downloaded.')
+        enter_recovery(path,message)
+        return None,message
 def backup_now():
     """Make a dated copy of the saved worlds on demand."""
     world.require(RECOVERY is None and DB is not None and isinstance(DB_PATH,str),'The saved-worlds database is not open. Restore a saved copy first.')
@@ -118,62 +127,112 @@ def run_backups(stop=None,action=None):
         action()
 def stop_requested(signum,frame):
     raise KeyboardInterrupt
+def require_live_lore_pack(checked):
+    """Refuse a legacy restore when the live lore pack is damaged."""
+    if not checked['legacy']:
+        return
+    try:
+        save_guard.lore_pack_snapshot(DB_PATH)
+    except save_guard.SaveError as exc:
+        raise save_guard.SaveError('This legacy .sqlite3 copy restores the saved worlds only and cannot replace the damaged lore pack. Restore a .rose-save copy that includes the lore pack instead.') from exc
+
 def restore_database(raw):
-    """Validate a save copy and replace every saved world, keeping the prior database."""
+    """Validate a save copy and replace every saved world and the lore pack, keeping the prior state."""
     world.require(isinstance(DB_PATH,str) and DB is not None,'The saved-worlds database is not open.')
-    save_guard.require_free_space(DB_PATH,extra=len(raw))
+    checked=save_guard.inspect_save_bytes(raw)
+    require_live_lore_pack(checked)
+    lore_size=0 if checked['legacy'] else len(checked['lore_record'])+sum(len(value) for value in checked['lore_images'].values())
+    save_guard.require_free_space(DB_PATH,extra=len(raw)+len(checked['database'])+lore_size)
     folder=save_guard.database_folder(DB_PATH)
     temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
     source=None
+    stage=None
+    old_lore=None
+    lore_swapped=False
     try:
         with open(temp,'wb') as handle:
-            handle.write(raw);handle.flush();os.fsync(handle.fileno())
+            handle.write(checked['database']);handle.flush();os.fsync(handle.fileno())
         source=sqlite3.connect(str(temp))
         count=save_guard.inspect_connection(source,require_table=True)
-        try:safety=save_guard.copy_connection(DB,DB_PATH,label=save_guard.BEFORE_RESTORE,verify=False)
-        except sqlite3.DatabaseError:
-            logging.warning('SQLite could not copy the damaged database; keeping its file bytes as the safety copy.')
-            safety=save_guard.copy_file(DB_PATH,label=save_guard.BEFORE_RESTORE)
+        if count!=checked['worlds']:raise save_guard.SaveError('The save copy world count did not match its checked database.')
+        safety=save_guard.copy_safety_archive(DB,DB_PATH)
+        if not checked['legacy']:
+            stage=save_guard.stage_lore_pack(DB_PATH,checked['lore_record'],checked['lore_images'])
         try:
+            if stage is not None:
+                old_lore=save_guard.swap_lore_pack(DB_PATH,stage)
+                stage=None;lore_swapped=True
             source.backup(DB)
             restored=save_guard.inspect_connection(DB,require_table=True)
             if restored!=count:raise save_guard.SaveError('The restored world count did not match the save copy.')
         except BaseException:
+            rollback_error=None
             try:
-                rollback=sqlite3.connect(str(safety))
-                try:rollback.backup(DB)
-                finally:rollback.close()
+                rollback_db=save_guard.archive_database_bytes(safety)
+                rollback=folder/('.rose-rollback-'+secrets.token_hex(6)+'.tmp')
+                try:
+                    with open(rollback,'wb') as handle:
+                        handle.write(rollback_db);handle.flush();os.fsync(handle.fileno())
+                    rollback_connection=sqlite3.connect(str(rollback))
+                    try:rollback_connection.backup(DB)
+                    finally:rollback_connection.close()
+                finally:
+                    try:rollback.unlink()
+                    except OSError:pass
             except Exception:
                 logging.exception('Could not put back the prior saved-worlds database after a failed restore.')
-                raise RuntimeError(f'The save copy could not be restored and the prior database could not be put back automatically. Restore {safety.name} from the backups folder before retrying.')
+                rollback_error=RuntimeError(f'The save copy could not be restored and the prior database could not be put back automatically. Restore {safety.name} from the backups folder before retrying.')
+            if lore_swapped:
+                try:
+                    save_guard.restore_lore_pack(DB_PATH,old_lore)
+                    old_lore=None
+                except Exception:
+                    logging.exception('Could not put back the prior lore pack after a failed restore.')
+                    if rollback_error is None:
+                        rollback_error=RuntimeError(f'The save copy could not be restored and the prior lore pack could not be put back automatically. The safety copy {safety.name} in the backups folder holds the prior database and lore pack.')
+            if rollback_error is not None:raise rollback_error
             raise
+        else:
+            if old_lore is not None:
+                save_guard.commit_lore_pack(old_lore);old_lore=None
     finally:
         if source is not None:source.close()
         try:temp.unlink()
         except OSError:pass
+        if stage is not None:save_guard.discard_lore_pack(stage)
+        if old_lore is not None and not lore_swapped:save_guard.discard_lore_pack(old_lore)
     ACTIVE.clear();STATE_CACHE.clear()
-    return dict(restored=True,worlds=count,safety_copy=safety.name)
+    return dict(restored=True,worlds=count,safety_copy=safety.name,lore_entries=checked['lore_entries'])
 def recover_database(raw):
-    """Replace a damaged database from a checked save copy and open it without a restart."""
+    """Replace a damaged database and lore pack from a checked save copy and open it without a restart."""
     global RECOVERY
     world.require(RECOVERY is not None and isinstance(DB_PATH,str),'Rose is not in recovery mode.')
-    save_guard.require_free_space(DB_PATH,extra=len(raw))
+    checked=save_guard.inspect_save_bytes(raw)
+    require_live_lore_pack(checked)
+    lore_size=0 if checked['legacy'] else len(checked['lore_record'])+sum(len(value) for value in checked['lore_images'].values())
+    save_guard.require_free_space(DB_PATH,extra=len(raw)+len(checked['database'])+lore_size)
     folder=save_guard.database_folder(DB_PATH)
     temp=folder/('.rose-restore-'+secrets.token_hex(6)+'.tmp')
     source=None
     live=Path(DB_PATH)
     safety=None
     saved_sidecars=[]
+    stage=None
+    old_lore=None
+    lore_swapped=False
     try:
         with open(temp,'wb') as handle:
-            handle.write(raw);handle.flush();os.fsync(handle.fileno())
+            handle.write(checked['database']);handle.flush();os.fsync(handle.fileno())
         source=sqlite3.connect(str(temp))
         count=save_guard.inspect_connection(source,require_table=True)
+        if count!=checked['worlds']:raise save_guard.SaveError('The save copy world count did not match its checked database.')
         source.close();source=None
         if live.exists():
             try:safety=save_guard.copy_file(DB_PATH,label=save_guard.BEFORE_RESTORE)
             except save_guard.SpaceError:raise
-            except OSError as exc:raise RuntimeError('The damaged database could not be kept as a safety copy. The file was not changed; check free disk space and folder permissions.') from exc
+            except (OSError,save_guard.SaveError) as exc:raise RuntimeError('The damaged database could not be kept as a safety copy. The file was not changed; check free disk space and folder permissions.') from exc
+        if not checked['legacy']:
+            stage=save_guard.stage_lore_pack(DB_PATH,checked['lore_record'],checked['lore_images'])
         try:
             os.replace(temp,DB_PATH)
             for suffix in ('-journal','-wal','-shm'):
@@ -182,15 +241,19 @@ def recover_database(raw):
                     kept=live.with_name('.rose-sidecar-'+secrets.token_hex(6)+suffix+'.tmp')
                     os.replace(sidecar,kept)
                     saved_sidecars.append((sidecar,kept))
+            if stage is not None:
+                old_lore=save_guard.swap_lore_pack(DB_PATH,stage)
+                stage=None;lore_swapped=True
             init_db(DB_PATH)
         except BaseException:
             rollback_error=None
             try:
                 if safety is not None:
+                    rollback_db=save_guard.archive_database_bytes(safety)
                     rollback=live.with_name(live.name+'.'+secrets.token_hex(4)+'.rollback.tmp')
                     try:
-                        with open(safety,'rb') as src,open(rollback,'wb') as dst:
-                            shutil.copyfileobj(src,dst);dst.flush();os.fsync(dst.fileno())
+                        with open(rollback,'wb') as handle:
+                            handle.write(rollback_db);handle.flush();os.fsync(handle.fileno())
                         os.replace(rollback,live)
                     finally:
                         try:rollback.unlink()
@@ -200,6 +263,14 @@ def recover_database(raw):
             except Exception:
                 logging.exception('Could not put back the damaged database after a failed recovery restore.')
                 rollback_error=RuntimeError(f'The save copy could not be restored and the damaged file could not be put back automatically. Restore {safety.name if safety else DB_PATH} from the backups folder before retrying.')
+            if lore_swapped:
+                try:
+                    save_guard.restore_lore_pack(DB_PATH,old_lore)
+                    old_lore=None
+                except Exception:
+                    logging.exception('Could not put back the prior lore pack after a failed recovery restore.')
+                    if rollback_error is None:
+                        rollback_error=RuntimeError(f'The save copy could not be restored and the prior lore pack could not be put back automatically. Restore {safety.name if safety else DB_PATH} from the backups folder before retrying.')
             for sidecar,kept in saved_sidecars:
                 try:os.replace(kept,sidecar)
                 except OSError:logging.exception('Could not put back database sidecar %s',sidecar.name)
@@ -209,13 +280,17 @@ def recover_database(raw):
             for sidecar,kept in saved_sidecars:
                 try:kept.unlink()
                 except OSError:pass
+            if old_lore is not None:
+                save_guard.commit_lore_pack(old_lore);old_lore=None
     finally:
         if source is not None:source.close()
         try:temp.unlink()
         except OSError:pass
+        if stage is not None:save_guard.discard_lore_pack(stage)
+        if old_lore is not None and not lore_swapped:save_guard.discard_lore_pack(old_lore)
     RECOVERY=None
     ACTIVE.clear();STATE_CACHE.clear()
-    return dict(restored=True,worlds=count,safety_copy=safety.name if safety else None)
+    return dict(restored=True,worlds=count,safety_copy=safety.name if safety else None,lore_entries=checked['lore_entries'])
 def save(w):
     encoded=json.dumps(w)
     with DB:
@@ -492,9 +567,9 @@ class Handler(BaseHTTPRequestHandler):
             if RECOVERY is not None:return self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
             try:
                 with LOCK:data=save_guard.snapshot_bytes(DB,DB_PATH)
-                return self.reply(200,data,'application/vnd.sqlite3',{'Content-Disposition':f'attachment; filename="{save_guard.download_name()}"'})
+                return self.reply(200,data,save_guard.SAVE_TYPE,{'Content-Disposition':f'attachment; filename="{save_guard.download_name()}"'})
             except save_guard.SpaceError as exc:return self.reply(507,dict(error=str(exc)))
-            except save_guard.SaveError as exc:return self.reply(500,dict(error='Rose found a problem in its saved-worlds database: '+str(exc)))
+            except save_guard.SaveError as exc:return self.reply(500,dict(error='Rose found a problem in its saved-worlds database or lore pack: '+str(exc)))
             except Exception:
                 logging.exception('Save copy download failed')
                 return self.reply(500,dict(error='The save copy could not be prepared. Your saved worlds are unchanged.'))
@@ -596,7 +671,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
     def save_restore_body(self):
         n=self.request_length()
-        if self.headers.get('Content-Type','').split(';')[0].strip().lower()!='application/vnd.sqlite3':
+        if self.headers.get('Content-Type','').split(';')[0].strip().lower() not in (save_guard.SAVE_TYPE,save_guard.LEGACY_TYPE):
             if 0<n<=65536:self.drain_body(n)
             raise ValueError('Choose a save copy file to restore.')
         if not 0<n<=save_guard.MAX_UPLOAD:
@@ -637,8 +712,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503,dict(error=save_guard.RECOVERY_NOTICE))
                 return
             path=backup_now()
-            worlds=save_guard.inspect_file(path)
-            self.reply(200,dict(backed_up=True,name=path.name,worlds=worlds,last_copy=save_guard.backup_time_text(path.name)))
+            checked=save_guard.inspect_save_file(path)
+            self.reply(200,dict(backed_up=True,name=path.name,worlds=checked['worlds'],lore_entries=checked['lore_entries'],last_copy=save_guard.backup_time_text(path.name)))
         except save_guard.SpaceError as exc:self.reply(507,dict(error=str(exc)))
         except save_guard.SaveError as exc:self.reply(500,dict(error='Rose could not make a save copy: '+str(exc)))
         except (ValueError,TypeError,KeyError) as exc:self.reply(400,dict(error=str(exc)))
@@ -720,7 +795,7 @@ def main():
     db=Path(args.db) if args.db else Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'Rose'/'worlds.sqlite3';db.parent.mkdir(parents=True,exist_ok=True)
     try:startup_copy,recovery=start_database_or_recover(str(db))
     except save_guard.SaveError as exc:raise SystemExit(str(exc)) from None
-    except (OSError,sqlite3.Error) as exc:raise SystemExit(f'Rose could not write its startup save copy beside {db}: {exc}\nKeep the saved worlds file and check free disk space and folder permissions, then start Rose again.') from None
+    except (OSError,sqlite3.Error) as exc:raise SystemExit(f'Rose could not write its startup save copy beside {db}: {exc}\nKeep the saved worlds file and lore pack and check free disk space and folder permissions, then start Rose again.') from None
     try:http=RoseHTTPServer((args.host,args.port),Handler)
     except OSError as exc:raise SystemExit(f'Cannot open port {args.port}: {exc}. Try --port 8777.')
     lines=[f'ROSE {world.VERSION}']

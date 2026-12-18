@@ -61,26 +61,26 @@ function renderSaveStatus(data){
  $('launcher-grid').hidden=recovery;$('save-download').hidden=recovery;$('save-backup-now').hidden=recovery;
  $('save-last-copy').textContent=lastCopy?`Last copy: ${lastCopy}`:'Last copy: none yet.';
  const timed=minutes>0?`every ${minutes} minute${minutes===1?'':'s'} while the host runs, `:'';
- $('save-protection-intro').textContent=recovery?'Rose is in recovery mode. Restore a dated backup or a downloaded save copy. Restoring replaces every saved world on this host.':`Rose copies the saved-worlds database into dated files in its backups folder when the host starts, ${timed}when the host stops cleanly and before a restore. Rose keeps the newest ${maxBackups} dated copies. Use BACK UP NOW or download a copy to keep somewhere else. Restoring replaces every saved world on this host.`;
+ $('save-protection-intro').textContent=recovery?'Rose is in recovery mode. Restore a dated backup or a downloaded save copy. Restoring replaces every saved world and the lore pack on this host.':`Rose copies the saved-worlds database and lore pack into dated files in its backups folder when the host starts, ${timed}when the host stops cleanly and before a restore. Rose keeps the newest ${maxBackups} dated copies. Use BACK UP NOW or download a copy to keep somewhere else. Restoring replaces every saved world and the lore pack on this host.`;
  if(recovery&&!$('entry-form-panel').hidden){entryMode=null;$('entry-form-panel').hidden=true;$('character-builder').hidden=true;$('launcher').hidden=false;}
- const select=$('save-backup-select'),chosen=select.value;select.replaceChildren(new Option('Choose a dated backup…',''),...backups.map(b=>new Option(`${b.name}${b.worlds===1?' · 1 saved world':` · ${b.worlds} saved worlds`}${b.kind==='before-restore'?' · before restore':''}`,b.name)));if(chosen&&backups.some(b=>b.name===chosen)){select.value=chosen;$('save-backup-restore').hidden=false;}else{if(chosen&&$('save-message').textContent.startsWith(`Selected dated backup “${chosen}”`))saveMessage('');select.value='';$('save-backup-restore').hidden=true;}$('save-backups').hidden=!backups.length;
+ const select=$('save-backup-select'),chosen=select.value;select.replaceChildren(new Option('Choose a dated backup…',''),...backups.map(b=>new Option(`${b.name}${b.worlds===1?' · 1 saved world':` · ${b.worlds} saved worlds`}${Number.isInteger(b.lore_entries)?` · ${b.lore_entries} lore entr${b.lore_entries===1?'y':'ies'}`:''}${b.kind==='before-restore'?' · before restore':''}`,b.name)));if(chosen&&backups.some(b=>b.name===chosen)){select.value=chosen;$('save-backup-restore').hidden=false;}else{if(chosen&&$('save-message').textContent.startsWith(`Selected dated backup “${chosen}”`))saveMessage('');select.value='';$('save-backup-restore').hidden=true;}$('save-backups').hidden=!backups.length;
  renderInvite();
 }
 async function loadSaveStatus(){try{const response=await fetch('/save-status');if(!response.ok)return;renderSaveStatus(await response.json());}catch{}}
 $('save-download').onclick=async()=>{
  if(saveCopyWorking)return;saveCopyWorking=true;$('save-download').disabled=true;saveMessage('Preparing a save copy…');
  try{const response=await fetch('/save-copy');if(!response.ok){let body=null;try{body=await response.json();}catch{}throw Error(body?.error||'The host could not prepare a save copy.');}
-  const blob=await response.blob(),disposition=response.headers.get('Content-Disposition')||'',match=disposition.match(/filename="([^"]+)"/),name=match?match[1]:'Rose-save-copy.sqlite3';
+  const blob=await response.blob(),disposition=response.headers.get('Content-Disposition')||'',match=disposition.match(/filename="([^"]+)"/),name=match?match[1]:'Rose-save-copy.rose-save';
   if(typeof URL.createObjectURL!=='function')throw Error('This browser cannot save the download. Open Rose in a current browser and try again.');
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  saveMessage(`Downloaded ${name}. Keep it somewhere other than this computer for a full backup.`);
+  saveMessage(`Downloaded ${name}. It includes the lore pack. Keep it somewhere other than this computer for a full backup.`);
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-download').disabled=false;}
 };
 $('save-backup-now').onclick=async()=>{
  if(saveCopyWorking)return;saveCopyWorking=true;$('save-backup-now').disabled=true;saveMessage('Making a dated save copy…');
  try{const response=await fetch('/save-backup',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});let body=null;try{body=await response.json();}catch{}
   if(!response.ok)throw Error(body?.error||'The host could not make a save copy.');
-  saveMessage(`Saved ${body.name} with ${body.worlds} saved world${body.worlds===1?'':'s'}.`);
+  saveMessage(`Saved ${body.name} with ${body.worlds} saved world${body.worlds===1?'':'s'}${Number.isInteger(body.lore_entries)?` and ${body.lore_entries} lore entr${body.lore_entries===1?'y':'ies'}`:''}.`);
   await loadSaveStatus();
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-backup-now').disabled=false;}
 };
@@ -90,14 +90,14 @@ $('save-restore-file').onchange=e=>{
  if(!file.size){saveMessage('The chosen save copy is empty.');e.target.value='';return;}
  if(file.size>134217728){saveMessage('Save copy must be at most 128 MiB.');e.target.value='';return;}
  saveCopyFile=file;$('save-restore').hidden=false;
- saveMessage(`Selected “${file.name||'save copy'}”. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds is kept in the backups folder first.`);
+ saveMessage(`Selected “${file.name||'save copy'}”. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds and lore pack is kept in the backups folder first.`);
 };
 $('save-restore').onclick=async()=>{
  const file=saveCopyFile;if(!file||saveCopyWorking)return;saveCopyWorking=true;$('save-restore').disabled=true;saveMessage('Restoring the save copy…');
- try{const response=await fetch('/save-restore',{method:'POST',headers:{'Content-Type':'application/vnd.sqlite3'},body:file});let body=null;try{body=await response.json();}catch{}
+ try{const response=await fetch('/save-restore',{method:'POST',headers:{'Content-Type':'application/vnd.rose.save'},body:file});let body=null;try{body=await response.json();}catch{}
   if(!response.ok)throw Error(body?.error||'The host could not restore that save copy.');
   saveCopyFile=null;$('save-restore').hidden=true;$('save-restore-file').value='';showLauncher();
-  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${file.name||'the chosen file'}. The previous database is kept as ${body.safety_copy||'a dated copy in backups'}.`);
+  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${file.name||'the chosen file'}. The previous database and lore pack are kept as ${body.safety_copy||'a dated copy in backups'}.`);
   loadSaveStatus();
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-restore').disabled=false;}
 };
@@ -105,7 +105,7 @@ $('save-backup-select').onchange=e=>{
  const name=e.target.value;saveCopyFile=null;$('save-restore').hidden=true;$('save-restore-file').value='';$('save-backup-restore').hidden=!name;
  if(!name){saveMessage('');return;}
  const entry=saveStatus.backups.find(b=>b.name===name);
- saveMessage(`Selected dated backup “${name}”${entry?` (${entry.worlds} saved world${entry.worlds===1?'':'s'})`:''}. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds is kept in the backups folder first.`);
+ saveMessage(`Selected dated backup “${name}”${entry?` (${entry.worlds} saved world${entry.worlds===1?'':'s'})`:''}. Press REPLACE ALL WORLDS to restore it. A copy of the current worlds and lore pack is kept in the backups folder first.`);
 };
 $('save-backup-restore').onclick=async()=>{
  const name=$('save-backup-select').value;if(!name||saveCopyWorking)return;
@@ -113,7 +113,7 @@ $('save-backup-restore').onclick=async()=>{
  try{const response=await fetch('/save-restore-backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});let body=null;try{body=await response.json();}catch{}
   if(!response.ok)throw Error(body?.error||'The host could not restore that dated backup.');
   showLauncher();$('save-backup-select').value='';$('save-backup-restore').hidden=true;
-  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${name}. The previous database is kept as ${body.safety_copy||'a dated copy in backups'}.`);
+  saveMessage(`Restored ${body.worlds} saved world${body.worlds===1?'':'s'} from ${name}. The previous database and lore pack are kept as ${body.safety_copy||'a dated copy in backups'}.`);
   loadSaveStatus();
  }catch(e){saveMessage(e.message);}finally{saveCopyWorking=false;$('save-backup-restore').disabled=false;}
 };
