@@ -91,6 +91,88 @@ class ServerTests(unittest.TestCase):
         before=self.call('state');s.DB.close();s.init_db(self.db);after=self.call('state');self.assertEqual(before,after)
         with self.assertRaises(ValueError):self.call('act',intent={'action':'move','target':'teleport'})
         self.assertEqual(after,self.call('state'))
+    def test_state_polls_leave_the_database_unchanged(self):
+        self.call('start')
+        with patch('world.secrets.randbelow',return_value=19):self.call('act',text='plant a seed')
+        before=self.call('state')
+        path=Path(self.db);raw=path.read_bytes();stamp=path.stat().st_mtime_ns
+        row=s.DB.execute('SELECT state FROM worlds WHERE code=?',(self.host['code'],)).fetchone()[0]
+        for _ in range(3):
+            with s.LOCK:polled=s.request(dict(**self.host,op='state'))
+            self.assertEqual(polled,before)
+        self.assertEqual(path.read_bytes(),raw)
+        self.assertEqual(path.stat().st_mtime_ns,stamp)
+        self.assertEqual(s.DB.execute('SELECT state FROM worlds WHERE code=?',(self.host['code'],)).fetchone()[0],row)
+    def test_state_cache_matches_fresh_snapshots_and_refreshes_after_changes(self):
+        created=s.request(dict(op='create',name='Seat 1',build='Surveyor',seed='cache-seed',layout='atlas'))
+        seats=[created]
+        with s.LOCK:
+            for index in range(5):seats.append(s.request(dict(code=created['code'],op='join',name='Seat '+str(index+2),build='Wayfarer')))
+            saved_world=s.fetch(created['code'])
+            for seat,(x,y) in zip(seats,[(-10,3),(-11,0),(-12,-3),(-10,-2),(7,-1),(2,8)]):
+                p=next(a for a in saved_world['players'] if a['id']==seat['id']);p['pos']=[x,y];w.visit(saved_world,x,y)
+            saved_world['started']=True;saved_world['revision']+=1;s.save(saved_world)
+            expected=[]
+            for seat in seats:
+                fresh=s.fetch(created['code']);p=next(a for a in fresh['players'] if a['id']==seat['id'])
+                expected.append(s.get_state(fresh,p))
+            for seat,want in zip(seats,expected):
+                for _ in range(2):self.assertEqual(s.request(dict(**seat,op='state')),want)
+            self.assertIn(created['code'],s.STATE_CACHE)
+            self.assertEqual(s.STATE_CACHE[created['code']]['world'],s.fetch(created['code']))
+            with patch.object(s,'fetch_row',side_effect=AssertionError('A warm state poll read the database.')):
+                self.assertEqual(s.request(dict(**seats[0],op='state')),expected[0])
+            with self.assertRaises(ValueError):s.request(dict(code=created['code'],id=seats[0]['id'],token='wrong',op='state'))
+            saved_raw=Path(self.db).read_bytes()
+            s.request(dict(**created,op='act',revision=expected[0]['revision'],text='look'))
+            fresh=s.fetch(created['code']);p=next(a for a in fresh['players'] if a['id']==created['id'])
+            refreshed=s.request(dict(**created,op='state'))
+            self.assertEqual(refreshed,s.get_state(fresh,p))
+            self.assertNotEqual(refreshed['revision'],expected[0]['revision'])
+            activity=s.ACTIVE[created['code']]
+            s.pulse(activity['next']+1)
+            self.assertEqual(s.request(dict(**created,op='state'))['tick'],refreshed['tick']+1)
+            s.restore_database(saved_raw)
+            self.assertEqual(s.request(dict(**created,op='state')),expected[0])
+            s.DB.close();s.init_db(self.db)
+            self.assertEqual(s.STATE_CACHE,{})
+            self.assertEqual(s.request(dict(**created,op='state')),expected[0])
+    def test_state_cache_is_bounded_to_recent_rooms(self):
+        second=s.request(dict(op='create',name='Other',build='Surveyor',seed='cache-limit'))
+        with s.LOCK:
+            s.STATE_CACHE.clear()
+            with patch.object(s,'STATE_CACHE_ROOMS',1):
+                first_state=s.request(dict(**self.host,op='state'))
+                second_state=s.request(dict(**second,op='state'))
+                self.assertEqual(list(s.STATE_CACHE),[second['code']])
+                self.assertEqual(s.request(dict(**self.host,op='state'))['code'],first_state['code'])
+                self.assertEqual(list(s.STATE_CACHE),[self.host['code']])
+                self.assertEqual(second_state['code'],second['code'])
+            s.STATE_CACHE.clear()
+            with patch.object(s,'STATE_CACHE_BYTES',1):
+                self.assertEqual(s.request(dict(**self.host,op='state'))['code'],self.host['code'])
+                self.assertEqual(s.STATE_CACHE,{})
+    def test_host_uses_a_larger_listen_queue(self):
+        self.assertTrue(issubclass(s.RoseHTTPServer,s.ThreadingHTTPServer))
+        self.assertEqual(s.RoseHTTPServer.request_queue_size,64)
+    def test_warm_http_state_poll_sends_cached_bytes_without_json_work(self):
+        http=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler);thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+        url=f'http://127.0.0.1:{http.server_port}/api';payload=json.dumps(dict(**self.host,op='state')).encode()
+        def post():
+            with urlopen(Request(url,data=payload,headers={'Content-Type':'application/json'}),timeout=5) as response:return response.status,response.read()
+        try:
+            status,warm=post();self.assertEqual(status,200)
+            entry=s.STATE_CACHE[self.host['code']];self.assertEqual(list(entry['states'].values()),[warm])
+            calls=dict(loads=0,dumps=0);real_loads=s.json.loads;real_dumps=s.json.dumps
+            def loads(text):calls['loads']+=1;return real_loads(text)
+            def dumps(*args,**kwargs):calls['dumps']+=1;return real_dumps(*args,**kwargs)
+            with patch.object(s.json,'loads',side_effect=loads),patch.object(s.json,'dumps',side_effect=dumps):
+                status,body=post()
+            self.assertEqual(status,200);self.assertEqual(body,warm);self.assertEqual(calls,dict(loads=1,dumps=0))
+            with s.LOCK:
+                self.assertEqual(s.request(dict(**self.host,op='state')),json.loads(warm))
+                self.assertEqual(s.state_poll(dict(**self.host,op='state'),True),warm)
+        finally:http.shutdown();http.server_close();thread.join()
     def test_host_pause_and_stale_revision(self):
         g=self.call('join',name='Guest',build='Artisan')
         with self.assertRaises(ValueError):self.call('start',g)

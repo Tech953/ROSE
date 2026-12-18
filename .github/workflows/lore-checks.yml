@@ -104,7 +104,9 @@ jobs:
       # resumes automatically, then drops the tab seat, reloads, resumes the
       # recorded seat, restarts the host on the same database and resumes
       # again. After each resume it checks that the launcher, game panel and
-      # world map have no horizontal overflow or edge overflow. Its displayed
+      # world map have no horizontal overflow or edge overflow. It also checks
+      # the dated startup copies in the backups folder, the launcher save copy
+      # download and restore, and recovery mode after startup damage. Its displayed
       # name stays for the required-check rule; do not rename it without
       # updating protection.
       - name: Run the browser layout and keyboard checks
@@ -173,7 +175,8 @@ jobs:
       # after a plain reload, a reload without the tab seat and a host restart
       # on the same database. After each resume it also checks that the
       # launcher, game panel and world map have no horizontal overflow or edge
-      # overflow.
+      # overflow. It also checks the dated startup copies in the backups folder,
+      # the launcher save copy download and restore, and recovery mode after startup damage.
       # It finds Chrome at the runner's standard Program Files path and starts
       # its own temporary host and profile.
       - name: Run the Chromium creation, travel, field and save/resume checks

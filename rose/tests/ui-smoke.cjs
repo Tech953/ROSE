@@ -39,7 +39,8 @@ async function main(){
  require('./ui-display.cjs')(canvasModule);
  require('./ui-lighting.cjs')(canvasModule);
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rose-ui-'));
- const bootstrap=`import sys,threading\nsys.path.insert(0,${JSON.stringify(root)})\nimport server as s\ns.world.secrets.randbelow=lambda n:n-1\ns.init_db(${JSON.stringify(path.join(tmp,'world.db'))})\nh=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler)\nthreading.Thread(target=s.run_clock,daemon=True).start()\nprint(h.server_port,flush=True)\nh.serve_forever()\n`;
+ // Match the browser flow's long pulse: the modeled DOM has no periodic state poll, so an autonomous tick during canvas checks would make the next page action use a stale revision. Travel still advances in the clock worker.
+ const bootstrap=`import sys,threading\nsys.path.insert(0,${JSON.stringify(root)})\nimport server as s\ns.world.secrets.randbelow=lambda n:n-1\ns.PULSE_SECONDS=3600\ns.start_database(${JSON.stringify(path.join(tmp,'world.db'))})\nh=s.RoseHTTPServer(('127.0.0.1',0),s.Handler)\nthreading.Thread(target=s.run_clock,daemon=True).start()\nprint(h.server_port,flush=True)\nh.serve_forever()\n`;
  const host=spawn(process.env.PYTHON||'python3',['-c',bootstrap],{cwd:root});let errors='';host.stderr.on('data',b=>errors+=b);
  try{
   const port=await new Promise((resolve,reject)=>{host.stdout.once('data',b=>resolve(Number(String(b).trim())));host.once('error',reject);host.once('exit',code=>reject(Error('Host exited: '+code+' '+errors)));});
@@ -55,6 +56,9 @@ async function main(){
   const read=()=>vm.runInContext('state',context),get=id=>document.getElementById(id),command=text=>{const b=all.find(b=>b.dataset.command===text);if(b)return b.click();ids.prompt.value=text;return ids['action-form'].requestSubmit();};
   for(let i=0;i<100&&!context.RoseCreator.ready;i++)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(context.RoseCreator.ready,'Character creator initialized');
   await require('./ui-launcher.cjs')({context,ids});
+  await ids['entry-back'].click();
+  await require('./ui-save-protection.cjs')({ids,base});
+  await ids['new-project'].click();
   await require('./ui-join.cjs')({context,ids,base,setupInterface});
   await require('./ui-projects.cjs')({context,ids,document,get,base,all});
   assert.equal(get('engine-fields').querySelectorAll('input').length,23,'The terrain, sight and facing variables are offered');

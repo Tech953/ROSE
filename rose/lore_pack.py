@@ -78,14 +78,16 @@ def _image(data):
     return raw
 
 
-def read(root):
-    """Read and strictly check the saved pack. A missing pack is empty."""
-    pack = Path(root) / 'pack.json'
-    if not pack.is_file():
-        return empty()
+def encode_record(record):
+    """Return the canonical UTF-8 bytes for one checked pack record."""
+    return (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+
+
+def parse_record(data):
+    """Parse and strictly check a saved pack record from UTF-8 bytes."""
     try:
-        raw = json.loads(pack.read_text(encoding='utf-8'))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raw = json.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError('The saved lore pack record cannot be read.') from exc
     _require(isinstance(raw, dict) and set(raw) == {'format', 'version', 'entries'},
              'The saved lore pack record is not valid.')
@@ -123,6 +125,105 @@ def read(root):
                  'A saved lore entry holds no text or image.')
         entries.append({'id': ident, 'title': title, 'text': text, 'image': image})
     return {'format': FORMAT, 'version': VERSION, 'entries': entries}
+
+
+def read(root):
+    """Read and strictly check the saved pack. A missing pack is empty."""
+    pack = Path(root) / 'pack.json'
+    if not pack.is_file():
+        return empty()
+    try:
+        data = pack.read_bytes()
+    except OSError as exc:
+        raise ValueError('The saved lore pack record cannot be read.') from exc
+    return parse_record(data)
+
+
+def _check_image(image, raw):
+    """Check one saved JPEG against its recorded size, SHA-256 and JPEG header."""
+    name = image['file']
+    _require(len(raw) == image['bytes'],
+             f'The saved lore image {name} does not match its recorded size.')
+    _require(hashlib.sha256(raw).hexdigest() == image['sha256'],
+             f'The saved lore image {name} does not match its recorded SHA-256.')
+    _require(raw.startswith(JPEG_MAGIC), f'The saved lore image {name} is not a JPEG.')
+
+
+def snapshot(root):
+    """Return checked pack.json bytes and referenced JPEG bytes for a save copy."""
+    root = Path(root)
+    pack = root / 'pack.json'
+    if not pack.is_file():
+        return encode_record(empty()), {}
+    try:
+        data = pack.read_bytes()
+    except OSError as exc:
+        raise ValueError('The saved lore pack record cannot be read.') from exc
+    record = parse_record(data)
+    images = {}
+    for entry in record['entries']:
+        image = entry['image']
+        if image is None:
+            continue
+        try:
+            raw = (root / 'images' / image['file']).read_bytes()
+        except OSError as exc:
+            raise ValueError(f'The saved lore image {image["file"]} cannot be read.') from exc
+        _check_image(image, raw)
+        images[image['file']] = raw
+    return data, images
+
+
+def validate_snapshot(record_data, images):
+    """Check a save copy's lore record and JPEG bytes; return the checked record."""
+    record = parse_record(record_data)
+    expected = {}
+    for entry in record['entries']:
+        image = entry['image']
+        if image is None:
+            continue
+        name = image['file']
+        _require(name in images, f'The saved lore image {name} is missing from the save copy.')
+        raw = images[name]
+        _check_image(image, raw)
+        expected[name] = raw
+    extra = sorted(set(images) - set(expected))
+    _require(not extra, f'The save copy has an unexpected lore image: {extra[0] if extra else ""}.')
+    return record
+
+
+def raw_snapshot(root):
+    """Return raw pack.json and image bytes for a safety copy, without validation."""
+    root = Path(root)
+    pack = root / 'pack.json'
+    if pack.is_file():
+        try:
+            data = pack.read_bytes()
+        except OSError as exc:
+            raise ValueError('The saved lore pack record cannot be read.') from exc
+    else:
+        data = encode_record(empty())
+    images = {}
+    images_dir = root / 'images'
+    if images_dir.is_dir():
+        for path in sorted(images_dir.iterdir()):
+            if path.is_file() and FILE.fullmatch(path.name):
+                try:
+                    images[path.name] = path.read_bytes()
+                except OSError as exc:
+                    raise ValueError(f'The saved lore image {path.name} cannot be read.') from exc
+    return data, images
+
+
+def write_snapshot(root, record_data, images):
+    """Write a checked record and its images into a fresh folder."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    if images:
+        (root / 'images').mkdir(parents=True, exist_ok=True)
+        for name, raw in sorted(images.items()):
+            _write_file(root / 'images' / name, raw)
+    _write_file(root / 'pack.json', record_data)
 
 
 def image_path(root, name):
@@ -268,5 +369,4 @@ def _write_file(target, data):
 
 
 def _write_record(root, record):
-    data = (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
-    _write_file(Path(root) / 'pack.json', data)
+    _write_file(Path(root) / 'pack.json', encode_record(record))
